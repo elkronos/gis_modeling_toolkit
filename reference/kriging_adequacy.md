@@ -400,9 +400,6 @@ bnd <- st_sf(geometry = st_as_sfc(st_bbox(pts)))
 cells <- create_grid_polygons(bnd, target_cells = 16, type = "square")
 asg <- assign_features_to_polygons(pts, cells)
 ka <- kriging_adequacy(asg, "z", cells, k = 4)
-#> Registered S3 method overwritten by 'stars':
-#>   method                  from
-#>   st_interpolate_aw.stars sf  
 print(ka)                   # the report
 #> Block-kriging adequacy over 20 cells (200 points, nmax 50)
 #>   variogram: Nug(0.184, 0) + Exp(1.23, 149); sill 1.42, nugget 0.184 (13%),

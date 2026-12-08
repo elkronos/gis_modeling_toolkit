@@ -2,6 +2,8 @@
 
 ## spatialkit 3.0.0
 
+CRAN release: 2026-11-23
+
 This release follows 2.0.0, published on CRAN on 2026-09-11. It adds a
 choice of the number of cells from the data
 ([`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md),
