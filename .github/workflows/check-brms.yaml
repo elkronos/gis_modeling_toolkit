@@ -89,12 +89,21 @@ jobs:
           # comments: nothing in the package moved, the runner's resolved
           # dependency set did.  Naming them here is what puts their headers
           # on the runner.
+          #
+          # RcppEigen is held at 0.3.4.0.2.  RcppEigen 0.5.0.1-1 (Eigen 5)
+          # calls packetSegment() on Stan Math's Holder evaluator when AVX is
+          # on, and StanHeaders 2.39.1.1 (Stan Math 5.3.0) does not define it,
+          # so every model with a vectorised exp() fails to compile; brms's
+          # approximate-GP code has two.  ubuntu-26.04 builds for x86-64-v3,
+          # so AVX is on without a flag.  See stan-dev/rstan#1204.  Remove the
+          # pin once a StanHeaders release past 2.39.1.1 carries the fix; the
+          # compile step below then shows whether it does.
           extra-packages: |
             any::rcmdcheck
             any::brms
             cran::StanHeaders
             cran::loo
-            cran::RcppEigen
+            cran::RcppEigen@0.3.4.0.2
             cran::BH
             any::sp
             any::GWmodel
@@ -138,6 +147,30 @@ jobs:
           for (pkg in c("brms", "rstan", "StanHeaders", "BH", "RcppEigen"))
             cat(sprintf("%-12s %s\n", pkg,
                         as.character(utils::packageVersion(pkg))))
+          # Compile one model.  The headers can all be present and still not
+          # compile together: RcppEigen 0.5.0.1-1 with StanHeaders 2.39.1.1
+          # did not, and in R CMD check that showed only as "Error in
+          # sink(type = \"output\") : invalid connection" from every fit,
+          # because rstan's clean-up after a failed compile closes its log
+          # before it ends the sink.  The vectorised exp() assignment below is
+          # the construct that broke (stan-dev/rstan#1204).  verbose = TRUE
+          # prints the compiler's own errors, so it is used only on a retry.
+          code <- paste(
+            "data { int N; }",
+            "parameters { vector[N] x; }",
+            "model { vector[N] mu = x; mu = exp(mu); target += -0.5 * dot_self(mu); }")
+          ok <- tryCatch({
+            rstan::stan_model(model_code = code, model_name = "toolchain_probe")
+            TRUE
+          }, error = function(e) FALSE)
+          if (!ok) {
+            try(rstan::stan_model(model_code = code, model_name = "toolchain_probe",
+                                  verbose = TRUE))
+            stop("rstan could not compile a small model with these versions, ",
+                 "so every Bayesian fit in R CMD check would fail. The ",
+                 "compiler's errors are printed above.")
+          }
+          cat("rstan compiled the probe model\n")
         shell: Rscript {0}
 
       - uses: r-lib/actions/check-r-package@v2
