@@ -478,7 +478,8 @@ test_that("the help and NEWS state the default control", {
   if (!nzchar(news_file) || !file.exists(news_file)) skip("NEWS.md is not there to read")
   lines <- readLines(news_file, warn = FALSE, encoding = "UTF-8")
   top <- grep("^# ", lines)
-  dev <- lines[seq.int(top[1L], top[2L] - 1L)]
+  at  <- match("# spatialkit 3.0.0", lines[top])
+  dev <- lines[seq.int(top[at], top[at + 1L] - 1L)]
   brk <- dev[seq.int(grep("^## Breaking changes", dev), grep("^## New features", dev) - 1L)]
   # Breaking changes holds one entry for the new default.
   starts <- grep("^\\* ", brk)

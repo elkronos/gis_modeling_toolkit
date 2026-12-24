@@ -190,12 +190,13 @@
   readLines(file, warn = FALSE, encoding = "UTF-8")
 }
 
-# The entries under the first "# " heading of NEWS lines, the development
-# version: each "* " item up to the next blank line or heading.
+# The entries of the versions from the first "# " heading of NEWS lines down
+# to 3.0.0, or under the first alone where 3.0.0 has none: each "* " item up to the next blank line or heading.
 .docs_news_entries <- function(lines) {
   top <- grep("^# ", lines)
   if (!length(top)) return(character(0))
-  lines <- lines[seq.int(top[1L], if (length(top) >= 2L) top[2L] - 1L else length(lines))]
+  last  <- match("# spatialkit 3.0.0", lines[top], nomatch = 1L)
+  lines <- lines[seq.int(top[1L], c(top, length(lines) + 1L)[last + 1L] - 1L)]
   ends  <- which(!nzchar(trimws(lines)) | grepl("^#", lines))
   vapply(grep("^\\* ", lines), function(a) {
     nxt <- ends[ends > a]
@@ -921,8 +922,7 @@ test_that("the help says, in \"Pooled values\" and under spatialkit_pool_few_cel
 test_that("the NEWS entries that name pooled values name no existing units and claim no calibration", {
   news <- .docs_news_pooled()
   if (is.null(news)) skip("NEWS.md is not there to read")
-  # The development version describes pooled values, so the rule has
-  # entries to read.
+  # 3.0.0 describes pooled values, so the rule has entries to read.
   expect_gt(length(news), 0L)
   for (entry in news) {
     expect_identical(.docs_barred(entry), character(0), info = substr(entry, 1L, 80L))
