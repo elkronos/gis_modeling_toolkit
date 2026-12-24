@@ -59,3 +59,8 @@ green run there means the guarded paths ran. The Stan smoke tests also need
 the `SPATIALKIT_TEST_BRMS` environment variable, which only the weekly
 `check-brms` workflow sets, so they do not run in the matrix even where `brms`
 is installed.
+
+macOS is not in the matrix, because GitHub fails a run when it has no Mac for
+it. Run the `check-macos` workflow by hand (Actions > check-macos > Run
+workflow) before a release, or after a change that may behave differently
+there.

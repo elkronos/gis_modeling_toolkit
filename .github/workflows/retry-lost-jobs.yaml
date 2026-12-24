@@ -1,0 +1,47 @@
+# Runs a job again when GitHub had no machine for it.
+#
+# Such a job is cancelled without having started a step, and its run is marked
+# as failed though nothing was found.  A run is started again only when every
+# job in it that did not succeed is of that kind, and at most four times.  A
+# run in which a step failed is left as it is.  No code is checked out here.
+on:
+  workflow_run:
+    workflows: [R-CMD-check, pkgdown, check-brms, check-macos]
+    types: [completed]
+
+name: retry-lost-jobs
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    # Skipped, and so needs no machine itself, for every other ending.  A run
+    # that a newer push replaced ends as cancelled.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run the lost jobs again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          kind=$(gh api "$RUN/jobs?per_page=100" --jq '
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+            | if length > 0 and all(.conclusion == "cancelled" and (.steps | length) == 0)
+              then "lost" else "real" end')
+          echo "The jobs that did not succeed: $kind"
+          if [ "$kind" != lost ]; then exit 0; fi
+          # The run of a commit that is no longer the head of its pull request
+          # would cancel the run of the commit that is.
+          if [ "$EVENT" = pull_request ]; then
+            head=$(gh api "repos/$HEAD_REPO/git/ref/heads/$BRANCH" --jq .object.sha || true)
+            if [ "$head" != "$SHA" ]; then echo "A newer commit replaced this one."; exit 0; fi
+          fi
+          gh api -X POST "$RUN/rerun-failed-jobs"
