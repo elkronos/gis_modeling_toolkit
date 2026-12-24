@@ -3340,7 +3340,10 @@ summarize_by_cell <- function(assigned_points_sf,
   if (is.null(names(agg_funs)) || any(!nzchar(names(agg_funs)))) {
     nms <- names(agg_funs) %||% character(length(agg_funs))
     bare <- is.na(nms) | !nzchar(nms)
-    nms[bare] <- paste0("agg", seq_along(agg_funs))[bare]
+    # "agg2" for the second, and not a name the caller gave another.
+    own <- nms[!bare]
+    nms[bare] <- utils::tail(make.unique(c(own, paste0("agg", which(bare))), sep = "_"),
+                             sum(bare))
     names(agg_funs) <- nms
   }
   # The functions are looked up by name below, so of two with one name only

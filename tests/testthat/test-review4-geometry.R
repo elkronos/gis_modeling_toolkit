@@ -40,10 +40,18 @@ test_that("a line across 180 keeps its midpoint in a layer that covers the globe
   mul <- sf::st_sf(geometry = sf::st_sfc(
     lapply(parts, function(p) sf::st_multilinestring(list(unclass(p)))), crs = 4326))
   mid <- function(...) unname(sf::st_coordinates(suppressWarnings(coerce_to_points(...)))[1, ])
-  for (xy in list(mid(one), mid(one, "line_midpoint"), mid(mul))) {
+  bare <- sf::st_set_crs(one, NA)
+  for (xy in list(mid(one), mid(one, "line_midpoint"), mid(mul), mid(bare))) {
     expect_equal(abs(xy[1]), 180, tolerance = 1e-6)
     expect_equal(xy[2], 10, tolerance = 1e-3)
   }
+  # The missing CRS is said once, not once per line.
+  said <- 0L
+  withCallingHandlers(coerce_to_points(rbind(bare, bare)), warning = function(w) {
+    said <<- said + 1L
+    invokeRestart("muffleWarning")
+  })
+  expect_identical(said, 1L)
   old <- suppressMessages(sf::sf_use_s2(FALSE))
   on.exit(suppressMessages(sf::sf_use_s2(old)))
   for (xy in list(mid(one, tmp_project = FALSE), mid(mul, tmp_project = FALSE),

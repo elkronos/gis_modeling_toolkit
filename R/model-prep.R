@@ -229,7 +229,11 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
     is.list(data_sf[[v]]) && !is.data.frame(data_sf[[v]]), logical(1))
   if (any(is_lst))
     stop("prep_model_data(): column(s) that hold a list cannot be modelled: ",
-         paste(req_cols[is_lst], collapse = ", "), call. = FALSE)
+         paste(req_cols[is_lst], collapse = ", "),
+         if (any(vapply(req_cols, function(v) inherits(data_sf[[v]], "POSIXlt"),
+                        logical(1))))
+           ". A POSIXlt is one: convert it with as.POSIXct()." else "",
+         call. = FALSE)
 
   # Coerce unless every geometry is already a plain POINT.  MULTIPOINT must
   # be coerced too: a multi-vertex MULTIPOINT survives st_coordinates() with

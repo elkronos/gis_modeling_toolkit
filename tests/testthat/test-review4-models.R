@@ -19,6 +19,8 @@ test_that("predict() refuses a time predictor of another class or unit", {
     nd <- d; nd$dt <- as_other(d$dt)
     expect_error(predict(f, nd), "'dt' was of class Date")
   }
+  nd <- d; nd$dt <- NA
+  expect_true(all(is.na(predict(f, nd))))
   d$el <- as.difftime(seq_len(90), units = "days")
   f <- fit_rf_model(d, "z", c("a", "el"), num_trees = 20)
   nd <- d; units(nd$el) <- "hours"
@@ -162,6 +164,14 @@ test_that("area_of_applicability() takes dates, clears old columns, and checks i
   days <- tr; days$d <- seq_len(90); nd <- nw; nd$d <- 1:20
   ref <- area_of_applicability(nd, train_sf = days, predictor_vars = c("a", "d"))
   days$d <- as.Date("2020-01-01") + days$d; nd$d <- as.Date("2020-01-01") + nd$d
+  expect_equal(area_of_applicability(nd, train_sf = days, predictor_vars = c("a", "d"))$aoa$DI,
+               ref$aoa$DI)
+  # In another class days would be read as seconds; a duration changes unit.
+  px <- nd; px$d <- as.POSIXct(nd$d)
+  expect_error(area_of_applicability(px, train_sf = days, predictor_vars = c("a", "d")),
+               "'d' is of class Date")
+  days$d <- as.difftime(seq_len(90), units = "days")
+  nd$d   <- as.difftime(1:20 * 24, units = "hours")
   expect_equal(area_of_applicability(nd, train_sf = days, predictor_vars = c("a", "d"))$aoa$DI,
                ref$aoa$DI)
   for (v in list(1, -5, "b", NA, c(50, 60)))

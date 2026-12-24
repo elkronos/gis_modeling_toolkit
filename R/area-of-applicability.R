@@ -34,13 +34,10 @@
   sub <- df[, vars, drop = FALSE]
   # Dates, times and time differences are numbers with a unit, and a random
   # forest fits them as such.  They were refused as categorical, with advice
-  # that led to the same refusal.  Time differences are read in seconds, so
-  # two layers that hold them in different units are compared in one.
-  sub[] <- lapply(sub, function(v) {
-    if (inherits(v, "difftime")) as.numeric(v, units = "secs")
-    else if (inherits(v, c("Date", "POSIXt"))) as.numeric(v)
-    else v
-  })
+  # that led to the same refusal.  .aoa_design() has put the two layers on
+  # one unit.
+  sub[] <- lapply(sub, function(v)
+    if (inherits(v, c("Date", "POSIXt", "difftime"))) as.numeric(v) else v)
   # Logicals are admitted: storage.mode() below gives them the natural 0/1
   # coding, whose standard deviation IS meaningful.  fit_rf_model() fits a
   # logical predictor, cv_rf() cross-validates it and predict() predicts with
@@ -128,6 +125,16 @@
                  paste(sQuote(flipped), collapse = ", "),
                  paste(vapply(flipped, function(v) class(nw[[v]])[1L],
                               character(1)), collapse = ", ")), call. = FALSE)
+  # Days against seconds put every row outside.
+  for (v in num_vars) {
+    if (.time_class_differs(tr[[v]], nw[[v]]))
+      stop(sprintf(paste0("area_of_applicability(): predictor '%s' is of class ",
+                          "%s in the training data but %s in `newdata`, which ",
+                          "would be read in another unit. Convert one of them."),
+                   v, class(tr[[v]])[1L], class(nw[[v]])[1L]), call. = FALSE)
+    if (inherits(tr[[v]], "difftime") && inherits(nw[[v]], "difftime"))
+      units(nw[[v]]) <- units(tr[[v]])
+  }
 
   if (length(cat_vars) == 0L || identical(categorical, "refuse")) {
     # With nothing categorical this is exactly the two .aoa_matrix() calls
@@ -1498,7 +1505,8 @@
 #'   (\code{DI = Inf}); \code{"drop"} computes the index on the other
 #'   predictors and logs which were left out. A \code{Date}, a
 #'   \code{POSIXt} or a \code{difftime} is read as a number (a
-#'   \code{difftime} in seconds, whatever its unit). See \emph{Limitations} for the
+#'   \code{difftime} in the unit it has in the training data) and must be of
+#'   the same class in both layers. See \emph{Limitations} for the
 #'   scaling \code{"indicator"} uses.
 #'
 #' @return An object of class \code{aoa}: a list with

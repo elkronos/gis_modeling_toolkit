@@ -5951,15 +5951,7 @@ make_folds <- function(points_sf, k,
     points_sf$..row_id <- seq_len(nrow(points_sf))
   # A duplicated ID cannot be split on: match() resolves it to its first row,
   # so the other rows are never scored and can sit in train and test at once.
-  if (anyDuplicated(points_sf$..row_id))
-    stop(sprintf(paste0("make_folds(): `..row_id` has %d duplicated value(s). ",
-                        "Row IDs are what fold splits are made of, so every row ",
-                        "needs its own; drop the column to let make_folds() ",
-                        "number the rows, or make the IDs unique."),
-                 sum(duplicated(points_sf$..row_id))), call. = FALSE)
-  if (anyNA(points_sf$..row_id))
-    stop("make_folds(): `..row_id` contains NA; every row needs an ID.",
-         call. = FALSE)
+  .check_row_ids(points_sf$..row_id, "make_folds")
   # k was never validated.  A non-integer k truncated silently inside
   # rep(floor(n/k), k): only floor(k) folds were built, the size remainder was
   # written past the end of the vector, and the last rows of the permutation
@@ -9998,4 +9990,24 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
        orphan_rows = attr(remapped_folds, "orphans"),
        n_unknown_ids = attr(remapped_folds, "n_unknown_ids"),
        n_dropped = as.integer(.get_row_record(dat_sf, "dropped")$n %||% 0L))
+}
+
+
+#' Refuse row IDs that do not name one row each
+#'
+#' @param id The \code{..row_id} column.
+#' @param caller The function's name, for the message.
+#' @keywords internal
+#' @noRd
+.check_row_ids <- function(id, caller) {
+  if (anyDuplicated(id))
+    stop(sprintf(paste0("%s(): `..row_id` has %d duplicated value(s). ",
+                        "Row IDs are what fold splits are made of, so every row ",
+                        "needs its own; drop the column to let %s() ",
+                        "number the rows, or make the IDs unique."),
+                 caller, sum(duplicated(id)), caller), call. = FALSE)
+  if (anyNA(id))
+    stop(caller, "(): `..row_id` contains NA; every row needs an ID.",
+         call. = FALSE)
+  invisible(NULL)
 }

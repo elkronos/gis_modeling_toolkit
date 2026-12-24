@@ -266,17 +266,8 @@
     # row there has the rest at distance 0, all tied, whatever k is.  That is
     # m(m - 1) weights for m visits, which the limit on n * k does not see
     # (9000 rows at 4 stations made 20 million), so it is counted here.
-    many <- which(lengths(members) - 1L >= k)
-    co   <- as.numeric(lengths(members)[many])
-    if (sum(co * (co - 1)) > .KNN_COLOCATED_MAX)
-      stop(sprintf(paste0("the %d nearest neighbours of %d observations at only %d ",
-                          "distinct locations are %s weights, because every ",
-                          "observation at a location is a neighbour of the ",
-                          "others there. Use one row per location (their mean, ",
-                          "say) for this statistic."),
-                   as.integer(k), n, G,
-                   format(sum(co * (co - 1)), big.mark = ",", scientific = FALSE)),
-           call. = FALSE)
+    if (!is.null(why <- .knn_colocated_excess(lengths(members), k)))
+      stop(why, call. = FALSE)
 
     for (g in seq_len(G)) {
       mem <- members[[g]]
@@ -342,6 +333,24 @@
 # The most weights .knn_pairs() makes between rows that share a location: 50
 # million of them take about 2 GB while the sparse matrix is built.
 .KNN_COLOCATED_MAX <- 5e7
+
+#' Why the weights between rows that share a location are too many to hold
+#'
+#' @param m The number of rows at each location.
+#' @param k The number of neighbours.
+#' @return A sentence, or \code{NULL} when they are not.
+#' @keywords internal
+#' @noRd
+.knn_colocated_excess <- function(m, k) {
+  co <- as.numeric(m[m - 1L >= k])
+  w  <- sum(co * (co - 1))
+  if (w <= .KNN_COLOCATED_MAX) return(NULL)
+  sprintf(paste0("the %d observations are at only %d distinct locations, and as ",
+                 "every observation at a location is a neighbour of the others ",
+                 "there, that is %s weights, above the limit of %s"),
+          sum(m), length(m), format(w, big.mark = ",", scientific = FALSE),
+          format(.KNN_COLOCATED_MAX, big.mark = ",", scientific = FALSE))
+}
 
 
 #' Build a row-standardised k-nearest-neighbour sparse weight matrix
@@ -1179,6 +1188,15 @@ residual_morans_i <- function(fit,
       }
     }
   } else {
+    # Said and NULL, as the other cases that cannot be computed are: as an
+    # error it took the whole table of compare_models() with it.
+    at  <- paste(sprintf("%.17g", coords[, 1L] + 0), sprintf("%.17g", coords[, 2L] + 0))
+    why <- .knn_colocated_excess(tabulate(match(at, unique(at))), k)
+    if (!is.null(why)) {
+      .warn_and_log(paste0("residual_morans_i(): Moran's I is not computed: %s. ",
+                           "Pass `weights`, or fit to one row per location."), why)
+      return(NULL)
+    }
     W <- .build_knn_weights(coords, k = k)
   }
   # Moran's I, its null variance and z do not change with the unit of W, so a
@@ -2294,6 +2312,7 @@ compare_models_cv <- function(
     # where cv_gwr() makes five of 12 or 13.
     if (!("..row_id" %in% names(data_sf)))
       data_sf$`..row_id` <- seq_len(nrow(data_sf))
+    .check_row_ids(data_sf$`..row_id`, "compare_models_cv")
     boundary <- .cv_boundary_crs(boundary, "compare_models_cv")
     fold_src <- tryCatch(
       prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize),

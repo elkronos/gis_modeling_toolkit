@@ -49,6 +49,9 @@ test_that("a partly named agg_funs keeps its names and refuses a repeated one", 
   q <- assign_features_to_polygons(r4_pts(), r4_grid())
   s <- summarize_by_cell(q, "val", agg_funs = list(mean = mean, median), estimate = "mean")
   expect_true("resp_mean_val" %in% names(s))
+  s <- summarize_by_cell(q, "val", agg_funs = list(function(x) max(x), agg1 = median),
+                         estimate = "mean")
+  expect_equal(s$resp_agg1_val, as.numeric(tapply(q$val, q$poly_id, median)))
   expect_error(summarize_by_cell(q, "val", agg_funs = list(q = min, q = max),
                                  estimate = "mean"), "agg_funs")
 })

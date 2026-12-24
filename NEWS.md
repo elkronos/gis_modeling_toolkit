@@ -11,17 +11,17 @@ entry says so.
   `build_tessellation(method = "voronoi")` passed it on, often without a
   warning: the 108 cells of an 18 x 6 grid turned 15 degrees summed to 11.8
   times the area they stand in. The diagram is now checked, and drawn again
-  with the points moved by less than one part in 10^8 of the extent when it
-  is not a partition.
+  with the points moved by a few parts in 10^9 of the extent, or at most
+  three in 10^7, when it is not a partition.
 
 * **`build_tessellation(method = "triangles")` no longer returns triangles
   without area** on a turned grid, nor assigns points to them.
 
 * **Longitudes written 0 to 360 are read on the circle.** A layer on both
   sides of Greenwich in that form was projected about longitude 180, with
-  distances wrong by up to half. Lines that cross longitude 180 in a layer
-  that covers the globe keep their own midpoint, and a polygon written from
-  359 to 1 is centred on 0.
+  distances 0.8 to 1.3 times the true ones over Britain. Lines that cross
+  longitude 180 in a layer that covers the globe keep their own midpoint, and
+  a polygon written from 359 to 1 is centred on 0.
 
 * **Mallows' `cp` counts only cells that hold a response.** Where the
   response covers part of the points, `resolution_profile()` charged for
@@ -43,7 +43,9 @@ entry says so.
 * `summarize_by_cell()` returns the right mean and standard deviation for a
   predictor named like one of its own output columns (`resp_mean_*`), and
   the right design effect for the rows without a cell when one of them has
-  no response.
+  no response. A partly named `agg_funs`, such as
+  `list(mean, md = median)`, keeps the names it has: the second gives
+  `resp_md_*`, not `resp_agg2_*`.
 
 * The spatial share of a Gaussian process is reported only under an identity
   link. With `gaussian(link = "log")` it mixed two scales, and a strong
@@ -55,7 +57,8 @@ entry says so.
 ## New warnings and errors
 
 * `predict()` stops when a date, date-time or duration predictor arrives in
-  another class or unit. A random forest read the other unit without a word.
+  another class or unit, and `area_of_applicability()` when it comes in
+  another class than the training data's. A random forest read the other unit without a word.
 
 * `evaluate_insample()` and `compare_models()` warn when the models are
   scored on different numbers of rows.
@@ -63,7 +66,8 @@ entry says so.
 * `make_folds()` warns, with class `spatialkit_fold_args_ignored`, of an
   argument the chosen `method` does not read, and stops on a misspelt
   `predictor_vars` or an invalid `range_frac`, which switched its leakage
-  check off.
+  check off. It and `estimate_sac_range()` stop when the response is among
+  `predictor_vars`.
 
 * `resolution_profile()` warns of the `levels` it drops and names
   `sample_n` where that is the bound.
@@ -86,6 +90,11 @@ entry says so.
   in `agg_funs`.
 
 * `fit_bayesian_spatial_model()` refuses rows that all share one location.
+
+* `residual_morans_i()` returns `NULL` with a warning, and
+  `compare_models()` a table without it, where rows that share a location
+  would make more than 50 million neighbour weights, about 7,000 rows at one
+  place.
 
 * `determine_optimal_levels()`, `cv_block_size_sweep()`,
   `gp_lengthscale_bounds()`, `fold_separation()` and

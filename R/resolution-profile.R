@@ -2563,15 +2563,15 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
     # the warning said "the profile scores 2 cells" over a table of three
     # levels.
     if (levels_given) {
-      levels <- sort(unique(as.integer(levels)))
+      levels <- sort(unique(trunc(as.numeric(levels))))
       # The bound is the subsample's where there is one.  A level above it
       # used to vanish from the table without a word, though the layer has
       # the points for it.
       gone   <- levels[levels < 2L | levels > k_cap_fit]
-      levels <- levels[levels >= 2L & levels <= k_cap_fit]
+      levels <- as.integer(levels[levels >= 2L & levels <= k_cap_fit])
       why <- if (length(gone))
         sprintf("%s: a level needs 2 to %d cells here%s",
-                paste(gone, collapse = ", "), as.integer(k_cap_fit),
+                paste(format(gone, scientific = FALSE, trim = TRUE), collapse = ", "), as.integer(k_cap_fit),
                 if (n < n_all && any(gone > k_cap_fit & gone <= k_cap_all))
                   sprintf(paste0(", the most the subsample of %d of the %d ",
                                  "points can hold. Raise `sample_n` for more"),

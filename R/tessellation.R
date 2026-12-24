@@ -3532,10 +3532,15 @@ build_tessellation <- function(
     # angle, are closed with triangles of no height: 28 of 204 on a 12 x 9
     # lattice turned 20 degrees, one of them mended to a LINESTRING below, and
     # points were indexed to them.  They hold no ground.
+    # Its height is measured against the longest side and against the
+    # rounding of the coordinates, which is the larger of the two for a fine
+    # lattice at a far origin.
+    ulps <- 8 * .Machine$double.eps * max(abs(coords[, 1:2]))
     flat <- vapply(tri_sfc, function(g) {
-      e <- diff(g[[1L]][, 1:2])
+      e    <- diff(g[[1L]][, 1:2])
+      side <- sqrt(max(rowSums(e^2)))
       abs(e[1L, 1L] * e[2L, 2L] - e[1L, 2L] * e[2L, 1L]) <=
-        2^-29 * max(rowSums(e^2))
+        side * max(2^-29 * side, ulps)
     }, logical(1))
     if (any(flat) && !all(flat)) tri_sfc <- tri_sfc[!flat]
     tri_sf <- sf::st_sf(geometry = .safe_make_valid(tri_sfc))
@@ -3633,8 +3638,13 @@ build_tessellation <- function(
   # Two irrational steps: neighbours in the order move in unlike directions.
   step <- cbind((o * 0.6180339887498949) %% 1 - 0.5,
                 (o * 0.7548776662466927) %% 1 - 0.5)
+  # Never by more than a hundredth of the way to the nearest other point, so
+  # that each point stays in the cell drawn for it.
+  near <- if (requireNamespace("FNN", quietly = TRUE)) FNN::get.knn(xy, k = 1L)$nn.dist[, 1L]
+          else if (n <= .KNN_DENSE_MAX) apply(`diag<-`(as.matrix(stats::dist(xy)), Inf), 1L, min)
+          else rep(Inf, n)
   for (size in 2^-c(28, 26, 24, 22)) {
-    moved <- sf::st_multipoint(xy + size * f$scale * step)
+    moved <- sf::st_multipoint(xy + pmin(size * f$scale, near / 100) * step)
     v <- draw(sf::st_sfc(moved, crs = sf::st_crs(mp)))
     if (tiles(v)) return(v)
   }

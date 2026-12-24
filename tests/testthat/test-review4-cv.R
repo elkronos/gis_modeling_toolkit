@@ -76,6 +76,10 @@ test_that("compare_models_cv() cuts its folds on the rows a model can use", {
   full   <- quiet(cv_rf(p[!is.na(p$z), ], "z", c("a", "b"), k = 5, num_trees = 20))
   expect_equal(shared$overall$RMSE, alone$overall$RMSE)
   expect_equal(shared$fold_metrics$n_test, full$fold_metrics$n_test)
+  p$..row_id <- seq_len(200); gone <- which(is.na(p$z))[1]
+  p$..row_id[gone] <- p$..row_id[which(!is.na(p$z))[1]]
+  expect_error(quiet(compare_models_cv(p, "z", "a", models = "RF", k = 5, rf_args = args)),
+               "compare_models_cv\\(\\): `..row_id` has 1 duplicated")
 })
 
 test_that("a block-size sweep lays its blocks over the rows a model can use", {
@@ -135,6 +139,14 @@ test_that("neighbours at a repeated location are the others there, as the dense 
   for (k in c(1, 3, 6, 8)) expect_equal(pairs(TRUE, k), pairs(FALSE, k), tolerance = 1e-14)
   testthat::local_mocked_bindings(.KNN_COLOCATED_MAX = 50)
   expect_error(pairs(TRUE, 3), "distinct locations")
+  # Said, and the comparison goes on without it.
+  skip_if_not_installed("ranger")
+  p <- r4_cv(40)
+  sf::st_geometry(p) <- sf::st_sfc(lapply(rep(1:4, 10), function(i) sf::st_point(c(5e5 + i, 5e6))),
+                                   crs = 32632)
+  f <- fit_rf_model(p, "z", "a", num_trees = 60)
+  expect_warning(expect_null(residual_morans_i(f)), "4 distinct locations")
+  expect_true(is.finite(suppressWarnings(compare_models(list(RF = f)))$RMSE))
 })
 
 test_that("Moran's I does not move with the unit of the weights", {

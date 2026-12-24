@@ -2764,23 +2764,39 @@ coef.bayesian_fit <- function(object, ...) {
       # back from a CSV as text took a forest's RMSE from 0.11 to 2.96 with
       # nothing raised.  A bare number stays accepted, as as.numeric() of
       # the same class is what the fit saw.
-      time <- c("Date", "POSIXt", "difftime")
-      if (inherits(a, time) && !is.numeric(b)) {
-        same <- inherits(b, intersect(time, class(a)))
-        if (!same)
-          stop(sprintf(paste0("%s(): predictor '%s' was of class %s at fit ",
-                              "time but is %s in `newdata`, which would be ",
-                              "read in another unit. Convert it to %s first."),
-                       caller, cn, class(a)[1L], class(b)[1L], class(a)[1L]),
-               call. = FALSE)
-        if (inherits(a, "difftime") && !identical(units(a), units(b)))
-          stop(sprintf(paste0("%s(): predictor '%s' was in %s at fit time but ",
-                              "is in %s in `newdata`. Set units() of the ",
-                              "column to \"%s\" first."),
-                       caller, cn, units(a), units(b), units(a)),
-               call. = FALSE)
-      }
+      if (.time_class_differs(a, b))
+        stop(sprintf(paste0("%s(): predictor '%s' was of class %s at fit ",
+                            "time but is %s in `newdata`, which would be ",
+                            "read in another unit. Convert it to %s first."),
+                     caller, cn, class(a)[1L], class(b)[1L], class(a)[1L]),
+             call. = FALSE)
+      if (inherits(a, "difftime") && inherits(b, "difftime") &&
+          !identical(units(a), units(b)))
+        stop(sprintf(paste0("%s(): predictor '%s' was in %s at fit time but ",
+                            "is in %s in `newdata`. Set units() of the ",
+                            "column to \"%s\" first."),
+                     caller, cn, units(a), units(b), units(a)),
+             call. = FALSE)
     }
   }
   invisible(newdata)
+}
+
+
+#' Would a time variable be read on another unit in a second layer?
+#'
+#' A \code{Date} counts days, a \code{POSIXct} seconds and a
+#' \code{difftime} its own unit.  A bare number is taken to be on the unit
+#' of the first, and a column with no value in it is on none.
+#'
+#' @param a,b The variable in the training data and in the other layer.
+#' @return \code{TRUE} or \code{FALSE}.
+#' @keywords internal
+#' @noRd
+.time_class_differs <- function(a, b) {
+  time <- c("Date", "POSIXt", "difftime")
+  if (!inherits(a, time) && !inherits(b, time)) return(FALSE)
+  if (all(is.na(b))) return(FALSE)
+  if (!inherits(a, time)) return(TRUE)
+  !is.numeric(b) && !inherits(b, intersect(time, class(a)))
 }

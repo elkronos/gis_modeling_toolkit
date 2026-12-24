@@ -3669,14 +3669,28 @@ coerce_to_points <- function(
   # projection and gets EPSG:3857, which is cut at longitude 180: a line
   # written from 179.5 to -179.5 ran the other way round the globe there, and
   # its midpoint came out at longitude 0, without a word.  Such a row
-  # (.across_180()) is projected on its own, and so about its own middle.
+  # (.across_180()) is projected about its own middle, with the others whose
+  # middle is in the same 5 degree square: one projection takes 50 ms, and
+  # one per line took 8 seconds over 150 lines.
   line_points <- function(lines, rows, reduce) {
     sfd  <- sf::st_sf(geometry = lines)
     proj <- if (tmp_project) projected_lines(sfd, rows) else sfd
     pts  <- reduce(proj)
-    if (tmp_project && is.null(attr(proj, "crs_choice")))
-      for (i in .across_180(lines, assume_ll)$rows)
-        pts[i] <- reduce(projected_lines(sfd[i, ], rows[i]))
+    if (tmp_project && is.null(attr(proj, "crs_choice"))) {
+      over <- .across_180(lines, assume_ll)$rows
+      # The first projection has said that the layer has no CRS.
+      if (length(over) && is.na(sf::st_crs(sfd))) sf::st_crs(sfd) <- 4326
+      square <- vapply(lines[over], function(l) {
+        xy <- sf::st_coordinates(l)
+        paste(floor(mean(range(xy[, 1L] %% 360)) / 5), floor(mean(range(xy[, 2L])) / 5))
+      }, character(1))
+      for (i in split(over, square)) {
+        own <- projected_lines(sfd[i, ], rows[i])
+        # What .back_to_input_crs() reads to return to degrees.
+        attr(own, "crs_assumed") <- attr(proj, "crs_assumed")
+        pts[i] <- reduce(own)
+      }
+    }
     pts
   }
 

@@ -32,6 +32,12 @@ test_that("the cells of points on one circle tile the boundary, one per point", 
     expect_identical(anyDuplicated(v$index), 0L, label = nm)
     expect_false(anyNA(v$index), label = nm)
   }
+  # Points a millimetre apart in a layer of 1000 km stay in their own cells.
+  set.seed(1)
+  p <- r4_layer(rbind(matrix(runif(300, 0, 1e6), 150),
+                      r4_turn(as.matrix(expand.grid(1:8, 1:8)) * 0.005, 15) + 5e5))
+  v <- suppressWarnings(create_voronoi_polygons(p, quiet = TRUE))
+  expect_false(any(duplicated(v$index[!is.na(v$index)])))
   # The redrawn cells do not depend on the order of the rows.
   p <- r4_layer(sets$turned); o <- rev(seq_len(nrow(p)))
   a <- create_voronoi_polygons(p, quiet = TRUE); b <- create_voronoi_polygons(p[o, ], quiet = TRUE)
@@ -46,6 +52,10 @@ test_that("a turned lattice has no triangle without area", {
     expect_true(all(sf::st_geometry_type(b$cells) == "POLYGON"))
     expect_gt(min(as.numeric(sf::st_area(b$cells))), 400)
   }
+  # A fine lattice far from the origin, where the rounding is the larger part.
+  fine <- sweep(r4_turn(as.matrix(expand.grid(1:12, 1:9)) / 10, 15), 2, c(5e5, 5e6), "+")
+  expect_identical(nrow(build_tessellation(r4_layer(fine), method = "triangles",
+                                           quiet = TRUE)$cells), 176L)
 })
 
 test_that("triangles count the vertices of a MULTIPOINT", {
@@ -92,12 +102,12 @@ test_that("resolution_profile() says which `levels` it drops, and why", {
   p$z <- rnorm(600)
   run <- function(...) resolution_profile(p, "z", estimate = NULL, partition = "kmeans", nstart = 1, ...)
   msg <- character(0)
-  r <- withCallingHandlers(suppressMessages(run(levels = c(10, 150, 300), sample_n = 200)),
+  r <- withCallingHandlers(suppressMessages(run(levels = c(10, 150, 300, 3e9), sample_n = 200)),
                            warning = function(w) {
                              msg <<- c(msg, conditionMessage(w)); invokeRestart("muffleWarning")
                            })
   expect_identical(as.integer(r$levels), c(10L, 150L))
-  expect_true(any(grepl("dropped from `levels`: 300.*sample_n", msg)))
+  expect_true(any(grepl("dropped from `levels`: 300, 3000000000.*sample_n", msg)))
   expect_error(suppressWarnings(run(levels = 300, sample_n = 200)), "no usable value.*sample_n")
   expect_error(resolution_profile(p, c("z", "z")), "single column name")
 })

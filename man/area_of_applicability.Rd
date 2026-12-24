@@ -124,7 +124,8 @@ marks a prediction row on a level no training row has as outside
 (\code{DI = Inf}); \code{"drop"} computes the index on the other
 predictors and logs which were left out. A \code{Date}, a
 \code{POSIXt} or a \code{difftime} is read as a number (a
-\code{difftime} in seconds, whatever its unit). See \emph{Limitations} for the
+\code{difftime} in the unit it has in the training data) and must be of
+the same class in both layers. See \emph{Limitations} for the
 scaling \code{"indicator"} uses.}
 }
 \value{
