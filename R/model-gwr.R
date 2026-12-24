@@ -848,6 +848,7 @@ fit_gwr_model <- function(data_sf, response_var, predictor_vars,
   on.exit(tie_end(returnValue(tie_end), data_sf), add = TRUE)
   if (!inherits(data_sf, "sf"))
     stop("fit_gwr_model(): `data_sf` must be an sf object.")
+  .check_adaptive(adaptive, "fit_gwr_model")
   # GWmodel is not needed: the local regressions, the bandwidth search and
   # the diagnostics are computed here.  sp is, for the Spatial table the
   # fit's engine keeps its results in.
@@ -982,17 +983,7 @@ fit_gwr_model <- function(data_sf, response_var, predictor_vars,
   # TRUE/FALSE is the 0/1 coding by another name, and must meet the same
   # guard: it used to bypass it (the guard sat behind is.numeric()) and fit a
   # Gaussian GWR to a binary outcome without a word.
-  if (is.logical(resp_vals)) resp_vals <- as.numeric(resp_vals)
-  # A factor or character response is refused here, as fit_rf_model() and
-  # fit_bayesian_spatial_model() refuse it, with a message that names the
-  # column; past this point it would fail in the arithmetic, which does not.
-  if (!is.numeric(resp_vals))
-    stop(sprintf(paste0("fit_gwr_model(): response '%s' is not numeric (it is ",
-                        "%s). GWR here is a Gaussian regression: convert a ",
-                        "number stored as text with as.numeric() first; for a ",
-                        "categorical outcome use GWmodel::ggwr.basic()."),
-                 response_var, class(resp_vals)[1L]),
-         call. = FALSE)
+  resp_vals <- .gwr_numeric_response(resp_vals, response_var, "fit_gwr_model")
   if (is.numeric(resp_vals)) {
     usable   <- resp_vals[is.finite(resp_vals)]
     n_usable <- length(usable)
@@ -1015,13 +1006,7 @@ fit_gwr_model <- function(data_sf, response_var, predictor_vars,
     }
 
     is_integer_like <- all(usable == round(usable))
-    if (n_unique == 2L && is_integer_like) {
-      stop(
-        sprintf("fit_gwr_model(): response '%s' is binary (2 distinct values: %s). Gaussian GWR is invalid for binary outcomes. Consider GWmodel::ggwr.basic() with family = 'binomial'.",
-                response_var, paste(format(sort(uniq)), collapse = ", ")),
-        call. = FALSE
-      )
-    }
+    .gwr_refuse_binary(uniq, response_var, "fit_gwr_model")
     if (n_unique == 2L) {
       # Reached only when the response is NOT integer-like (the integer-like
       # case stopped above).  Two distinct non-integer values is the signature
@@ -3864,3 +3849,38 @@ fit_gwr_model <- function(data_sf, response_var, predictor_vars,
 }
 
 
+# The checks of a GWR response that fit_gwr_model() and gwr_model_selection()
+# share: the selection ranked a factor on its level codes, so reordering the
+# levels changed the model it selected, and swept a 0/1 response that the
+# fit, its documented next step, refuses.  A logical is the 0/1 coding by
+# another name.
+.gwr_numeric_response <- function(y, response_var, caller) {
+  if (is.logical(y)) y <- as.numeric(y)
+  if (!is.numeric(y))
+    stop(sprintf(paste0("%s(): response '%s' is not numeric (it is ",
+                        "%s). GWR here is a Gaussian regression: convert a ",
+                        "number stored as text with as.numeric() first; for a ",
+                        "categorical outcome use GWmodel::ggwr.basic()."),
+                 caller, response_var, class(y)[1L]), call. = FALSE)
+  y
+}
+
+# `u`: the distinct finite values of the response.
+.gwr_refuse_binary <- function(u, response_var, caller) {
+  if (length(u) == 2L && all(u == round(u)))
+    stop(sprintf(paste0("%s(): response '%s' is binary (2 distinct values: %s). ",
+                        "Gaussian GWR is invalid for binary outcomes. Consider ",
+                        "GWmodel::ggwr.basic() with family = 'binomial'."),
+                 caller, response_var, paste(format(sort(u)), collapse = ", ")),
+         call. = FALSE)
+  invisible(NULL)
+}
+
+# `adaptive` was read as if (adaptive) in one place and isTRUE(adaptive) in
+# another, so adaptive = 1 with a bandwidth of 60 passed the checks of a
+# neighbour count and was then fitted as a fixed window of 60 m.
+.check_adaptive <- function(adaptive, caller) {
+  if (!is.logical(adaptive) || length(adaptive) != 1L || is.na(adaptive))
+    stop(caller, "(): `adaptive` must be TRUE or FALSE.", call. = FALSE)
+  invisible(NULL)
+}

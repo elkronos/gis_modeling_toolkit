@@ -9,17 +9,25 @@ name: R-CMD-check
 
 permissions: read-all
 
+# A new push to a pull request cancels the run of the one before it, which
+# would otherwise hold runners for an hour to check a commit nobody will merge.
+# Runs on main are never cancelled.
+concurrency:
+  group: R-CMD-check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   R-CMD-check:
     runs-on: ${{ matrix.config.os }}
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
-    timeout-minutes: 150
+    timeout-minutes: 120
 
     strategy:
       fail-fast: false
       matrix:
         config:
-          - {os: macos-latest,   r: 'release'}
+          # macOS is in check-macos.yaml: a wait for a Mac runner is not
+          # counted by timeout-minutes and left this whole run pending.
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
           - {os: ubuntu-latest,  r: 'release'}
@@ -105,7 +113,7 @@ jobs:
   backends:
     runs-on: ubuntu-latest
     name: ubuntu-latest (release, with optional backends)
-    timeout-minutes: 150
+    timeout-minutes: 120
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}

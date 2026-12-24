@@ -1138,6 +1138,20 @@ determine_optimal_levels <- function(data_sf, max_levels = 12L, top_n = 3L,
   if (nrow(data_sf) == 0L)
     stop("determine_optimal_levels(): `data_sf` has no rows, so there is no layer to ",
          "choose a cell count for.", call. = FALSE)
+  # A bad setting used to stop inside sample() or an if() with R's own
+  # message, and sample_n = 1 or 2 came back as a finding about the data.
+  # Inf is no limit for each of the three.
+  for (arg in c("max_levels", "top_n", "sample_n")) {
+    v <- get(arg, inherits = FALSE)
+    if (!is.numeric(v) || length(v) != 1L || is.na(v))
+      stop(sprintf("determine_optimal_levels(): `%s` must be a single number.", arg),
+           call. = FALSE)
+  }
+  if (sample_n < 3)
+    stop("determine_optimal_levels(): `sample_n` must be a single number >= 3.",
+         call. = FALSE)
+  if (max_levels > .Machine$integer.max) max_levels <- nrow(data_sf)
+  if (top_n > .Machine$integer.max) top_n <- nrow(data_sf)
   # A named column that is not there is an error, as it is in
   # resolution_profile().  It used to count as "no model variables": a typo
   # in response_var silently kept the geometric criterion that supplying both

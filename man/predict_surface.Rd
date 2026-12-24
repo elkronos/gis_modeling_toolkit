@@ -68,8 +68,8 @@ prediction intervals and \code{cv_bayes()}'s calibration, pass
 \code{type = "predict"} as well.}
 
 \item{...}{Passed to \code{predict()}, e.g. \code{type = "predict"} for a
-\code{bayesian_fit}.  Not \code{draws}, which this function sets itself
-and refuses here.}
+\code{bayesian_fit}.  Not \code{draws} or \code{se.fit}, which this
+function sets itself and refuses here.}
 }
 \value{
 An \code{sf} POINT layer with a \code{.pred} column, and

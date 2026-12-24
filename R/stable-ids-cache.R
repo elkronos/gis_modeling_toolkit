@@ -302,7 +302,6 @@ ensure_stable_poly_id <- function(polygons_sf,
   # proj_create: ... Unknown projection"), which reached the caller beside
   # the log line that already gives the reason.  Its warnings are held and
   # passed on only when the move does not stop.
-  fell_back <- FALSE
   if (!is.null(transform_for_sort) && !is.na(sf::st_crs(sort_sf))) {
     held  <- list()
     moved <- tryCatch(
@@ -319,7 +318,6 @@ ensure_stable_poly_id <- function(polygons_sf,
     if (is.null(why)) {
       sort_sf <- moved
     } else {
-      fell_back <- TRUE
       .log_warn(paste0("ensure_stable_poly_id(): could not transform to the ",
                        "sort CRS (%s) -- %s. Sorting in the layer's own CRS ",
                        "instead, so the IDs assigned here are NOT comparable ",

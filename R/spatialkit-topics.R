@@ -310,6 +310,9 @@ NULL
 #'   `auto_range = TRUE` was given beside `folds`, which leaves them nothing
 #'   to size. Drop them, or leave out `folds` so the function builds the
 #'   blocks.
+#'   Raised by [make_folds()] too, for an argument its `method` does not
+#'   read, such as `block_size` or `group_var` with the default
+#'   `"random_kfold"`: name the `method` that reads it.
 #' * `spatialkit_gp_adequacy`. Raised by [fit_bayesian_spatial_model()],
 #'   [cv_bayes()] and [cv_spatial()]. The basis of the Bayesian GP is too
 #'   coarse: the posterior asks for a shorter length-scale than it resolves,

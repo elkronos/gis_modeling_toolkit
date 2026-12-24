@@ -68,7 +68,8 @@ test_that("a `levels` the layer cannot hold stops with no warning about the vari
                                               estimate = NULL)))
     expect_s3_class(r$value, "error")
     expect_identical(conditionMessage(r$value),
-                     "resolution_profile(): no usable value in `levels`.")
+                     sprintf(paste0("resolution_profile(): no usable value in `levels` ",
+                                    "(%s: a level needs 2 to 299 cells here)."), paste(lv, collapse = ", ")))
     expect_length(r$warnings, 0L)
   }
   # The variogram estimated by the profile (one that reports no usable
@@ -78,7 +79,8 @@ test_that("a `levels` the layer cannot hold stops with no warning about the vari
                                             estimate = NULL, seed = 1)))
   expect_s3_class(r$value, "error")
   expect_identical(conditionMessage(r$value),
-                   "resolution_profile(): no usable value in `levels`.")
+                   sprintf(paste0("resolution_profile(): no usable value in `levels` ",
+                                    "(%s: a level needs 2 to 299 cells here)."), "400, 500"))
   expect_length(r$warnings, 0L)
 })
 
@@ -137,7 +139,8 @@ test_that("a `levels` of one short of the points is kept, and of the points drop
   r <- fwr_quiet(fwr_run(resolution_profile(L$p, "z", sac = 300, levels = 300, estimate = NULL)))
   expect_s3_class(r$value, "error")
   expect_identical(conditionMessage(r$value),
-                   "resolution_profile(): no usable value in `levels`.")
+                   sprintf(paste0("resolution_profile(): no usable value in `levels` ",
+                                    "(%s: a level needs 2 to 299 cells here)."), "300"))
   expect_length(r$warnings, 0L)
 })
 

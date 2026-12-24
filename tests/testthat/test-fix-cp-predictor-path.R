@@ -901,7 +901,8 @@ test_that("?spatialkit sends the reader to NEWS for the ways back to the 2.0.0 r
   if (!nzchar(news_file) || !file.exists(news_file)) skip("NEWS.md is not there to read")
   lines <- readLines(news_file, warn = FALSE, encoding = "UTF-8")
   top <- grep("^# ", lines)
-  dev <- lines[seq.int(top[1L], top[2L] - 1L)]
+  at  <- match("# spatialkit 3.0.0", lines[top])
+  dev <- lines[seq.int(top[at], top[at + 1L] - 1L)]
   # The entry ?spatialkit points to has a Breaking changes section.
   expect_length(grep("^## Breaking changes", dev), 1L)
 })

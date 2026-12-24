@@ -32,8 +32,8 @@ fitted values.}
 
 \item{...}{For a random forest, passed to \pkg{ranger}'s predict method;
 any other name is an error.  Arguments that make \pkg{ranger} return a
-matrix (\code{predict.all = TRUE}, \code{type = "quantiles"},
-\code{type = "se"} with \code{predict.all}) are refused, because the
+matrix or a second set of numbers (\code{predict.all = TRUE}, \code{type = "quantiles"},
+\code{type = "se"}) are refused, because the
 method returns one number per row; call \code{predict(fit$engine, data =
 ...)} for those.  What \pkg{ranger} itself refuses, such as
 \code{type = "quantiles"} on a forest grown without

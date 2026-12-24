@@ -28,7 +28,9 @@ model name, all regression metrics, and \code{metric_basis}: what the
 row's metrics were computed on, \code{"in-sample"} (fitted values),
 \code{"out-of-bag"} (an \code{rf_fit}'s fitted values, see "What the
 metrics are computed on") or \code{"newdata"}.  Rows with different
-bases do not compare like for like.  An element that is not a
+bases do not compare like for like.  Nor do rows with different
+\code{n}, which a model gets where it cannot predict every row, and a
+warning gives the counts.  An element that is not a
 \code{spatial_fit} is skipped, with a logged warning, and has no row;
 a list in which no element is a \code{spatial_fit} is an error.
 }

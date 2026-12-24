@@ -314,7 +314,8 @@ test_that("the help says what the floor counts, and NEWS has an entry for it", {
   if (!nzchar(news_file) || !file.exists(news_file)) skip("NEWS.md is not there to read")
   lines <- readLines(news_file, warn = FALSE, encoding = "UTF-8")
   top <- grep("^# ", lines)
-  dev <- lines[seq.int(top[1L], top[2L] - 1L)]
+  at  <- match("# spatialkit 3.0.0", lines[top])
+  dev <- lines[seq.int(top[at], top[at + 1L] - 1L)]
   brk <- dev[seq.int(grep("^## Breaking changes", dev), grep("^## New features", dev) - 1L)]
   expect_gte(length(grep("^\\* \\*\\*`estimate_sac_range\\(\\)`", brk)), 1L)
 })

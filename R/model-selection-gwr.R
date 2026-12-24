@@ -783,6 +783,7 @@ gwr_model_selection <- function(data_sf, response_var, candidate_vars,
   # value never gets past it.
   kernel      <- match.arg(kernel)
   bw_approach <- match.arg(bw_approach)
+  .check_adaptive(adaptive, "gwr_model_selection")
 
   # Validate `bandwidth` here, not inside .gwr_ms_engine(): the engine is an
   # injectable test seam, so a check placed there would be skipped for
@@ -837,6 +838,12 @@ gwr_model_selection <- function(data_sf, response_var, candidate_vars,
 
   dat <- prep_model_data(data_sf = data_sf, response_var = response_var,
                          predictor_vars = candidate_vars, pointize = "auto")
+
+  # What fit_gwr_model() refuses as a response is refused here, in its words.
+  y_all <- .gwr_numeric_response(sf::st_drop_geometry(dat)[[response_var]],
+                                 response_var, "gwr_model_selection")
+  .gwr_refuse_binary(unique(y_all[is.finite(y_all)]), response_var,
+                     "gwr_model_selection")
 
   # The documented next step is fit_gwr_model(dat, response, sel$best), and
   # fit_gwr_model() refuses every non-numeric predictor -- so a factor or
@@ -1071,7 +1078,10 @@ print.gwr_model_selection <- function(x, n = 10L, ...) {
   cat(sprintf("  kernel      : %s\n", x$kernel))
   cat(sprintf("  criterion   : %s\n\n", x$criterion))
 
-  n_show <- max(1L, min(as.integer(n), nrow(x$table)))
+  # In doubles: as.integer(Inf), the usual way to ask for every row, is NA.
+  .check_scalar(if (identical(n, Inf)) nrow(x$table) else n, "n",
+                "print.gwr_model_selection", min = 0)
+  n_show <- as.integer(max(1, min(n, nrow(x$table))))
   print(utils::head(x$table, n_show), row.names = FALSE)
   if (n_show < nrow(x$table))
     cat(sprintf("  ... %d more (see $table)\n", nrow(x$table) - n_show))

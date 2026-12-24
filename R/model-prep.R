@@ -218,6 +218,22 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
   if (length(miss))
     stop("prep_model_data(): missing required column(s): ",
          paste(miss, collapse = ", "), call. = FALSE)
+  # setdiff(names(x), "y") names the geometry column too, and a column that
+  # holds a list is no variable; both stopped below with base R's message.
+  geom_col <- attr(data_sf, "sf_column")
+  if (geom_col %in% req_cols)
+    stop("prep_model_data(): '", geom_col, "' is the geometry column of the ",
+         "layer, not a variable. Leave it out of 'predictor_vars'; ",
+         "names(sf::st_drop_geometry(data_sf)) gives the variables.", call. = FALSE)
+  is_lst <- vapply(req_cols, function(v)
+    is.list(data_sf[[v]]) && !is.data.frame(data_sf[[v]]), logical(1))
+  if (any(is_lst))
+    stop("prep_model_data(): column(s) that hold a list cannot be modelled: ",
+         paste(req_cols[is_lst], collapse = ", "),
+         if (any(vapply(req_cols, function(v) inherits(data_sf[[v]], "POSIXlt"),
+                        logical(1))))
+           ". A POSIXlt is one: convert it with as.POSIXct()." else "",
+         call. = FALSE)
 
   # Coerce unless every geometry is already a plain POINT.  MULTIPOINT must
   # be coerced too: a multi-vertex MULTIPOINT survives st_coordinates() with
@@ -632,6 +648,9 @@ gp_lengthscale_bounds <- function(coords_xy, q_small = 0.25, max_n = 1000L) {
       q_small < 0 || q_small > 1)
     stop("gp_lengthscale_bounds(): 'q_small' must be a single number in [0, 1].",
          call. = FALSE)
+  if (!is.numeric(max_n) || length(max_n) != 1L || is.na(max_n) || max_n < 2)
+    stop("gp_lengthscale_bounds(): 'max_n' must be a single number of at least ",
+         "2, or Inf.", call. = FALSE)
 
   # "the first two are used" is a documented promise, and .safe_dist() ->
   # stats::dist() uses EVERY column.  sf::st_coordinates() on POINT Z geometry

@@ -262,9 +262,26 @@
       dst <- matrix(nn$nn.dist,  nrow = G, ncol = kq)
     }
 
+    # A location with more than k others at it is its own neighbourhood: every
+    # row there has the rest at distance 0, all tied, whatever k is.  That is
+    # m(m - 1) weights for m visits, which the limit on n * k does not see
+    # (9000 rows at 4 stations made 20 million), so it is counted here.
+    if (!is.null(why <- .knn_colocated_excess(lengths(members), k)))
+      stop(why, call. = FALSE)
+
     for (g in seq_len(G)) {
       mem <- members[[g]]
-      m_g <- length(mem)
+      if (length(mem) - 1L >= k && (G == 1L || dst[g, 1L] > 0)) {
+        t <- length(mem) - 1L
+        near <- if (G > 1L) dst[g, 1L] else Inf
+        for (i in mem) {
+          out_i[[i]] <- rep.int(i, t); out_j[[i]] <- mem[mem != i]
+          out_w[[i]] <- rep.int(k / (t * k), t)
+          t_k[i] <- 0; t_next[i] <- near
+          need_dense[i] <- FALSE
+        }
+        next
+      }
       # Candidates shared by every member of the group: the other members at
       # distance 0, then the members of the nearest other locations in order.
       cj <- integer(0); cd <- numeric(0)
@@ -312,6 +329,28 @@
 # holds an n x n matrix.  resolution_profile() reads the same number to know
 # at which levels Moran's z cannot be computed without FNN and Matrix.
 .KNN_DENSE_MAX <- 5000L
+
+# The most weights .knn_pairs() makes between rows that share a location: 50
+# million of them take about 2 GB while the sparse matrix is built.
+.KNN_COLOCATED_MAX <- 5e7
+
+#' Why the weights between rows that share a location are too many to hold
+#'
+#' @param m The number of rows at each location.
+#' @param k The number of neighbours.
+#' @return A sentence, or \code{NULL} when they are not.
+#' @keywords internal
+#' @noRd
+.knn_colocated_excess <- function(m, k) {
+  co <- as.numeric(m[m - 1L >= k])
+  w  <- sum(co * (co - 1))
+  if (w <= .KNN_COLOCATED_MAX) return(NULL)
+  sprintf(paste0("the %d observations are at only %d distinct locations, and as ",
+                 "every observation at a location is a neighbour of the others ",
+                 "there, that is %s weights, above the limit of %s"),
+          sum(m), length(m), format(w, big.mark = ",", scientific = FALSE),
+          format(.KNN_COLOCATED_MAX, big.mark = ",", scientific = FALSE))
+}
 
 
 #' Build a row-standardised k-nearest-neighbour sparse weight matrix
@@ -918,7 +957,7 @@
 #'   formed either (the reason is quoted), fewer than 4 valid
 #'   residuals, a residual vector whose length does not match the fit's
 #'   \code{data_sf}, weights that sum to less than
-#'   \code{.Machine$double.eps}, or residuals that leave I a ratio of
+#'   \code{.Machine$double.eps} times the sum of their absolute values, or residuals that leave I a ratio of
 #'   rounding: they do not vary, or vary by no more than the rounding of the
 #'   response (a standard deviation of 3 units in the last place of its
 #'   largest value, or a root mean square of \eqn{10\epsilon} times that of
@@ -1149,14 +1188,33 @@ residual_morans_i <- function(fit,
       }
     }
   } else {
+    # Said and NULL, as the other cases that cannot be computed are: as an
+    # error it took the whole table of compare_models() with it.
+    at  <- paste(sprintf("%.17g", coords[, 1L] + 0), sprintf("%.17g", coords[, 2L] + 0))
+    why <- .knn_colocated_excess(tabulate(match(at, unique(at))), k)
+    if (!is.null(why)) {
+      .warn_and_log(paste0("residual_morans_i(): Moran's I is not computed: %s. ",
+                           "Pass `weights`, or fit to one row per location."), why)
+      return(NULL)
+    }
     W <- .build_knn_weights(coords, k = k)
+  }
+  # Moran's I, its null variance and z do not change with the unit of W, so a
+  # caller's W is taken on a scale where its largest weight lies in [1, 2):
+  # an exact division by a power of two.  An absolute floor on the sum refused
+  # weights of 1/d^4 in metres and took the same ones in kilometres.  The W
+  # handed back is the one given.
+  W_out <- W
+  if (!is.null(weights)) {
+    w_big <- max(abs(W))
+    if (w_big > 0) W <- W / .pow2_below(w_big)
   }
   S0 <- sum(W)
 
-  if (S0 < .Machine$double.eps) {
+  if (S0 <= .Machine$double.eps * sum(abs(W))) {
     .warn_and_log(paste0("residual_morans_i(): degenerate weights: the weight ",
                          "matrix sums to %s, so Moran's I is not defined."),
-                  format(S0, digits = 3))
+                  format(sum(W_out), digits = 3))
     return(NULL)
   }
 
@@ -1323,11 +1381,11 @@ residual_morans_i <- function(fit,
          # weight matrix (row-standardised, k nearest neighbours by default),
          # the residual kurtosis, the design rank behind the residual null,
          # and whether the moments are exact for these residuals.
-         weights = if (isTRUE(keep_weights)) W else NULL,
+         weights = if (isTRUE(keep_weights)) W_out else NULL,
          kurtosis = as.numeric(b2), p = p_rank, exact = exact,
          # Always present, so that a NULL `weights` still says what the
          # statistic was computed with -- and why it is NULL.
-         weights_summary = .morans_weights_summary(W, keep_weights)),
+         weights_summary = .morans_weights_summary(W_out, keep_weights)),
     class = c("morans_i", "list"))
 }
 
@@ -1504,7 +1562,9 @@ print.morans_i <- function(x, ...) {
 #'   row's metrics were computed on, \code{"in-sample"} (fitted values),
 #'   \code{"out-of-bag"} (an \code{rf_fit}'s fitted values, see "What the
 #'   metrics are computed on") or \code{"newdata"}.  Rows with different
-#'   bases do not compare like for like.  An element that is not a
+#'   bases do not compare like for like.  Nor do rows with different
+#'   \code{n}, which a model gets where it cannot predict every row, and a
+#'   warning gives the counts.  An element that is not a
 #'   \code{spatial_fit} is skipped, with a logged warning, and has no row;
 #'   a list in which no element is a \code{spatial_fit} is an error.
 #' @family in-sample checks
@@ -1585,6 +1645,17 @@ evaluate_insample <- function(fits, newdata = NULL, ...) {
   # tryCatch(warning =) never see.
   out <- do.call(rbind, Filter(Negate(is.null), rows))
   if (is.null(out)) .stop_no_spatial_fit("evaluate_insample", "evaluate")
+  # A model that predicts fewer rows is scored on fewer, often the easier
+  # ones: a noisy proxy missing on the hard rows read RMSE 1.42 on 71 rows
+  # beside the true driver's 2.45 on 100, where on those 71 the driver has
+  # 0.72.  Only the `n` column said so.
+  if (length(unique(out$n)) > 1L)
+    .warn_and_log(paste0(
+      "evaluate_insample(): the models are scored on different numbers of ",
+      "rows (%s), so their errors do not compare: a model that leaves the ",
+      "hard rows out looks better. Compare them on rows all of them predict, ",
+      "or with compare_models_cv()."),
+      paste(sprintf("%s: n = %s", out$model, out$n), collapse = ", "))
   out
 }
 
@@ -2235,27 +2306,31 @@ compare_models_cv <- function(
   # as supplied, which is what each cv_*() checks it against.
   .warn_fold_args_ignored(folds, block_size, auto_range, "compare_models_cv")
   if (is.null(folds)) {
-    pointized <- !all(sf::st_geometry_type(data_sf, by_geometry = TRUE) == "POINT")
-    # A layer that mixes XY and XYZ (or XYM) geometries, or whose
-    # geometries carry M, which GEOS does not read, is pointized in x and y,
-    # as prep_model_data() pointizes it.
-    fold_src  <- if (pointized)
-      .xy_if_mixed(tryCatch(
-        coerce_to_points(.xy_if_mixed_or_m(data_sf), pointize),
-        spatialkit_features_degenerate = function(e)
-          .pointize_refused(e, "compare_models_cv", pointize)))
-    else data_sf
+    # On the rows a model can use, as each cv_*() builds its own: laid over
+    # the layer as passed, blocks were cut and balanced over rows with no
+    # response, and 62 usable rows of 200 came out as four folds of 8 to 23
+    # where cv_gwr() makes five of 12 or 13.
+    if (!("..row_id" %in% names(data_sf)))
+      data_sf$`..row_id` <- seq_len(nrow(data_sf))
+    .check_row_ids(data_sf$`..row_id`, "compare_models_cv")
+    boundary <- .cv_boundary_crs(boundary, "compare_models_cv")
+    fold_src <- tryCatch(
+      prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize),
+      spatialkit_features_degenerate = function(e)
+        .pointize_refused(e, "compare_models_cv", pointize))
     folds <- tryCatch(
       make_folds(fold_src, k = k, method = "block_kfold",
                  seed = if (is.null(seed)) 123L else seed,
-                 boundary = boundary, block_size = block_size,
+                 boundary = .cv_boundary_crs(boundary, "compare_models_cv",
+                                             to = fold_src),
+                 block_size = block_size,
                  auto_range = auto_range, response_var = response_var,
                  predictor_vars = predictor_vars),
       error = function(e)
         stop("compare_models_cv(): could not build the shared fold set, so no ",
              "model can be scored on the design asked for: ",
              conditionMessage(e), call. = FALSE))
-    if (pointized) folds$params$row_probe <- .fold_row_probe(data_sf)
+    folds$params$row_probe <- .fold_row_probe(data_sf)
   }
 
   comparison_rows <- list(); by_fold_rows <- list(); cv_results <- list()

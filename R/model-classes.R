@@ -393,10 +393,51 @@ new_spatial_fit <- function(subclass, engine, formula, response_var,
   list(yhat = yh, yhat_centred = yh, centre = 0)
 }
 
+#' The same, refused unless they are one number per row
+#'
+#' Scores of anything else fail for a reason of their own, or, for
+#' \code{NULL}, come back as \code{n = 0}.  The package's own methods always
+#' give one per row; a \code{predict()} method written for a subclass may not.
+#' Cross-validation does not use this: it skips such a fold and says so.
+#'
+#' @inheritParams .scored_predictions
+#' @keywords internal
+#' @noRd
+.scored_one_per_row <- function(object, newdata, predict_args = list()) {
+  sp <- .scored_predictions(object, newdata, predict_args)
+  yh <- sp$yhat
+  if (!is.atomic(yh) || is.null(yh) || length(yh) != nrow(newdata))
+    stop(sprintf(paste0("predict() for class '%s' returned %s where one value ",
+                        "per row of `newdata` (%d) is needed."),
+                 class(object)[1L],
+                 if (is.null(yh)) "NULL"
+                 else if (!is.atomic(yh)) paste("an object of class", class(yh)[1L])
+                 else sprintf("%d value(s)", length(yh)),
+                 nrow(newdata)), call. = FALSE)
+  sp
+}
+
 
 # ---------------------------------------------------------------------------
 # print / summary
 # ---------------------------------------------------------------------------
+
+#' An error in the response's units, as print() shows it
+#'
+#' Four decimals, as ever, except where they would show nothing: an RMSE of
+#' 4e-8 on a response near 1e-6 printed as 0.0000.  Below 0.001 and from 1e6
+#' it is given to four significant digits.
+#'
+#' @param x A number.
+#' @return A string.
+#' @keywords internal
+#' @noRd
+.fmt_err <- function(x) {
+  x <- as.numeric(x)[1L]
+  if (is.finite(x) && x != 0 && (abs(x) < 1e-3 || abs(x) >= 1e6))
+    sprintf("%.4g", x)
+  else sprintf("%.4f", x)
+}
 
 #' Print a fitted model
 #'
@@ -790,8 +831,8 @@ print.summary.spatial_fit <- function(x, ...) {
                 n_m, x$n))
   # ASCII on purpose: a superscript two rendered as R<U+00B2> on every
   # non-UTF-8 console, and the labels were not aligned.
-  cat(sprintf("    RMSE    = %.4f\n", m$RMSE))
-  cat(sprintf("    MAE     = %.4f\n", m$MAE))
+  cat(sprintf("    RMSE    = %s\n", .fmt_err(m$RMSE)))
+  cat(sprintf("    MAE     = %s\n", .fmt_err(m$MAE)))
   cat(sprintf("    R^2     = %.4f\n", m$R2))
   if (is.finite(m$Adj_R2 %||% NA_real_))
     cat(sprintf("    Adj R^2 = %.4f\n", m$Adj_R2))
@@ -829,7 +870,7 @@ print.summary.spatial_fit <- function(x, ...) {
     aicc <- suppressWarnings(as.numeric(x$info$AICc %||% NA_real_))[1L]
     if (is.list(ols) && is.finite(ols$AICc %||% NA_real_)) {
       cat(sprintf(paste0("  Global least squares on the same rows: AICc %.2f, ",
-                         "RMSE %.4f\n"), ols$AICc, ols$RMSE))
+                         "RMSE %s\n"), ols$AICc, .fmt_err(ols$RMSE)))
       if (is.finite(aicc))
         cat(sprintf("  This fit: AICc %.2f (%s the global fit's by %.2f)\n",
                     aicc, if (aicc < ols$AICc) "below" else "not below",
@@ -1042,7 +1083,7 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
            object$response_var,
            "' to compute evaluation metrics. predict() can be used without it.",
            call. = FALSE)
-    sp <- .scored_predictions(object, newdata, list(...))
+    sp <- .scored_one_per_row(object, newdata, list(...))
     y_obs <- sf::st_drop_geometry(newdata)[[object$response_var]]
   }
   y_obs <- .checked_response(y_obs, object$response_var, "model_metrics")
@@ -1258,8 +1299,8 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
 #'   posterior draws instead of a summary.  Default \code{FALSE}.
 #' @param ... For a random forest, passed to \pkg{ranger}'s predict method;
 #'   any other name is an error.  Arguments that make \pkg{ranger} return a
-#'   matrix (\code{predict.all = TRUE}, \code{type = "quantiles"},
-#'   \code{type = "se"} with \code{predict.all}) are refused, because the
+#'   matrix or a second set of numbers (\code{predict.all = TRUE}, \code{type = "quantiles"},
+#'   \code{type = "se"}) are refused, because the
 #'   method returns one number per row; call \code{predict(fit$engine, data =
 #'   ...)} for those.  What \pkg{ranger} itself refuses, such as
 #'   \code{type = "quantiles"} on a forest grown without
@@ -1612,6 +1653,28 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
 .prepare_brms_pred_df <- function(object, data_sf) {
   pred_df <- sf::st_drop_geometry(data_sf)
   crd     <- sf::st_coordinates(data_sf)
+  # The response is not used, and brms checks its type where it is present: a
+  # text placeholder in it made every prediction NA.
+  pred_df[[object$response_var]] <- NULL
+
+  # A logical predictor given as 0/1, or a 0/1 one given as logical, is the
+  # same variable, and .check_predict_newdata() lets both through.  brms
+  # codes a logical as two factor levels and refused either exchange, so
+  # every prediction was NA.
+  tr <- sf::st_drop_geometry(object$data_sf)
+  for (cn in intersect(object$predictor_vars,
+                       intersect(names(tr), names(pred_df)))) {
+    if (is.logical(tr[[cn]]) && is.numeric(pred_df[[cn]])) {
+      v <- pred_df[[cn]]
+      if (!all(v[!is.na(v)] %in% c(0, 1)))
+        stop(sprintf(paste0("predict.bayesian_fit(): predictor '%s' was ",
+                            "logical at fit time but holds values other than ",
+                            "0 and 1 in `newdata`."), cn), call. = FALSE)
+      pred_df[[cn]] <- as.logical(v)
+    } else if (is.numeric(tr[[cn]]) && is.logical(pred_df[[cn]])) {
+      pred_df[[cn]] <- as.numeric(pred_df[[cn]])
+    }
+  }
 
   cs <- object$info$coord_scaling
   if (!is.null(cs)) {
@@ -2708,7 +2771,45 @@ coef.bayesian_fit <- function(object, ...) {
                             "\"NA\" string) rather than letting it be coerced."),
                      caller, cn, if (is.logical(a)) "logical" else "numeric",
                      class(b)[1L]), call. = FALSE)
+      # is.numeric() is FALSE for a Date, a POSIXct and a difftime, so a time
+      # predictor met no check at all, and a backend reads each class on a
+      # unit of its own (days, seconds, the codes of a factor): a Date read
+      # back from a CSV as text took a forest's RMSE from 0.11 to 2.96 with
+      # nothing raised.  A bare number stays accepted, as as.numeric() of
+      # the same class is what the fit saw.
+      if (.time_class_differs(a, b))
+        stop(sprintf(paste0("%s(): predictor '%s' was of class %s at fit ",
+                            "time but is %s in `newdata`, which would be ",
+                            "read in another unit. Convert it to %s first."),
+                     caller, cn, class(a)[1L], class(b)[1L], class(a)[1L]),
+             call. = FALSE)
+      if (inherits(a, "difftime") && inherits(b, "difftime") &&
+          !identical(units(a), units(b)))
+        stop(sprintf(paste0("%s(): predictor '%s' was in %s at fit time but ",
+                            "is in %s in `newdata`. Set units() of the ",
+                            "column to \"%s\" first."),
+                     caller, cn, units(a), units(b), units(a)),
+             call. = FALSE)
     }
   }
   invisible(newdata)
+}
+
+
+#' Would a time variable be read on another unit in a second layer?
+#'
+#' A \code{Date} counts days, a \code{POSIXct} seconds and a
+#' \code{difftime} its own unit.  A bare number is taken to be on the unit
+#' of the first, and a column with no value in it is on none.
+#'
+#' @param a,b The variable in the training data and in the other layer.
+#' @return \code{TRUE} or \code{FALSE}.
+#' @keywords internal
+#' @noRd
+.time_class_differs <- function(a, b) {
+  time <- c("Date", "POSIXt", "difftime")
+  if (!inherits(a, time) && !inherits(b, time)) return(FALSE)
+  if (all(is.na(b))) return(FALSE)
+  if (!inherits(a, time)) return(TRUE)
+  !is.numeric(b) && !inherits(b, intersect(time, class(a)))
 }

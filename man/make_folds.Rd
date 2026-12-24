@@ -55,7 +55,10 @@ on it without reading the text.}
 
 \item{method}{One of the six methods in the section "Fold methods":
 \code{"random_kfold"} (default), \code{"block_kfold"}, \code{"buffered_loo"},
-\code{"leave_location_out"}, \code{"nndm"} or \code{"knndm"}.}
+\code{"leave_location_out"}, \code{"nndm"} or \code{"knndm"}.  An argument that only
+another method reads, such as \code{block_size} without
+\code{method = "block_kfold"}, is ignored with a warning of class
+\code{spatialkit_fold_args_ignored}.}
 
 \item{seed}{Optional integer RNG seed; \code{NULL} (default) leaves the draws
 to the session's RNG state.  It draws the partition of \code{"random_kfold"},

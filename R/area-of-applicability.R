@@ -32,6 +32,12 @@
                  what, paste(sQuote(missing_v), collapse = ", ")),
          call. = FALSE)
   sub <- df[, vars, drop = FALSE]
+  # Dates, times and time differences are numbers with a unit, and a random
+  # forest fits them as such.  They were refused as categorical, with advice
+  # that led to the same refusal.  .aoa_design() has put the two layers on
+  # one unit.
+  sub[] <- lapply(sub, function(v)
+    if (inherits(v, c("Date", "POSIXt", "difftime"))) as.numeric(v) else v)
   # Logicals are admitted: storage.mode() below gives them the natural 0/1
   # coding, whose standard deviation IS meaningful.  fit_rf_model() fits a
   # logical predictor, cv_rf() cross-validates it and predict() predicts with
@@ -119,6 +125,16 @@
                  paste(sQuote(flipped), collapse = ", "),
                  paste(vapply(flipped, function(v) class(nw[[v]])[1L],
                               character(1)), collapse = ", ")), call. = FALSE)
+  # Days against seconds put every row outside.
+  for (v in num_vars) {
+    if (.time_class_differs(tr[[v]], nw[[v]]))
+      stop(sprintf(paste0("area_of_applicability(): predictor '%s' is of class ",
+                          "%s in the training data but %s in `newdata`, which ",
+                          "would be read in another unit. Convert one of them."),
+                   v, class(tr[[v]])[1L], class(nw[[v]])[1L]), call. = FALSE)
+    if (inherits(tr[[v]], "difftime") && inherits(nw[[v]], "difftime"))
+      units(nw[[v]]) <- units(tr[[v]])
+  }
 
   if (length(cat_vars) == 0L || identical(categorical, "refuse")) {
     # With nothing categorical this is exactly the two .aoa_matrix() calls
@@ -1132,7 +1148,10 @@
   if (length(d) == 0L)
     stop("area_of_applicability(): no finite training DI values.", call. = FALSE)
   fence <- stats::quantile(d, 0.75, names = FALSE) + 1.5 * stats::IQR(d)
-  inside <- d[d <= fence]
+  # Distances that are equal in exact arithmetic (a lattice, a predictor in
+  # steps) differ in their last bits, so one is above the fence only when it
+  # is so by more than .TIE_TOL.
+  inside <- d[d <= fence * (1 + .TIE_TOL)]
   if (length(inside) == 0L) return(max(d))
   max(inside)
 }
@@ -1148,7 +1167,23 @@
   d <- di[is.finite(di)]
   if (length(d) == 0L) return(NA_integer_)
   fence <- stats::quantile(d, 0.75, names = FALSE) + 1.5 * stats::IQR(d)
-  as.integer(sum(d > fence))
+  as.integer(sum(d > fence * (1 + .TIE_TOL)))
+}
+
+#' Dissimilarity values level with the threshold, set to it
+#'
+#' A point one lattice step from the training data is as far from them as
+#' they are from each other, but the two distances differ in their last bits,
+#' and an exact comparison put 14 or 34 points of a lattice outside, by the
+#' unit of the coordinates, where 4 lay further off than the threshold.
+#' Values within \code{.TIE_TOL} of the threshold are the threshold, so
+#' \code{AOA} is \code{DI <= threshold} in the values returned.
+#'
+#' @keywords internal
+#' @noRd
+.aoa_snap <- function(d, thr) {
+  d[is.finite(d) & abs(d - thr) <= .TIE_TOL * thr] <- thr
+  d
 }
 
 
@@ -1440,7 +1475,8 @@
 #'   predictor index. The location index, when there is one, always takes its
 #'   threshold from the rule.
 #' @param normalizer_max_n Subsample the training data to this many points when
-#'   computing the mean pairwise distance, which is quadratic. Default 5000.
+#'   computing the mean pairwise distance, which is quadratic. Default 5000;
+#'   at least 2.
 #'   The subsample is drawn from the training rows in a fixed order (by the
 #'   predictors, and for the location index by the coordinates), so it does
 #'   not depend on the row order of the training data.
@@ -1467,7 +1503,10 @@
 #'   alternatives; \code{"indicator"} codes each level as a 0/1 column and
 #'   marks a prediction row on a level no training row has as outside
 #'   (\code{DI = Inf}); \code{"drop"} computes the index on the other
-#'   predictors and logs which were left out. See \emph{Limitations} for the
+#'   predictors and logs which were left out. A \code{Date}, a
+#'   \code{POSIXt} or a \code{difftime} is read as a number (a
+#'   \code{difftime} in the unit it has in the training data) and must be of
+#'   the same class in both layers. See \emph{Limitations} for the
 #'   scaling \code{"indicator"} uses.
 #'
 #' @return An object of class \code{aoa}: a list with
@@ -1599,6 +1638,9 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
                                                   "drop")) {
   coords      <- match.arg(coords)
   categorical <- match.arg(categorical)
+  if (!identical(normalizer_max_n, Inf))
+    .check_scalar(normalizer_max_n, "normalizer_max_n", "area_of_applicability",
+                  min = 2, what = "a single number (or Inf for no limit)")
   if (!is.null(model)) {
     if (!inherits(model, "spatial_fit"))
       stop("area_of_applicability(): `model` must be a spatial_fit.",
@@ -2012,6 +2054,7 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
     }
   }
 
+  DI     <- .aoa_snap(DI, thr)
   inside <- DI <= thr
 
   # The location index: the same construction as the predictor index, in map
@@ -2052,6 +2095,7 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
       DI_loc[loc_ok] <- .aoa_min_dist(C_nw[loc_ok, , drop = FALSE], C_tr,
                                       use_fnn = use_fnn,
                                       chunk_size = chunk_size) / norm_loc$value
+    DI_loc     <- .aoa_snap(DI_loc, thr_loc)
     inside_loc <- DI_loc <= thr_loc
     # Inside means inside on both.  R's three-valued `&` is the right rule
     # for a missing value: a row outside on one index is outside whatever
@@ -2071,7 +2115,9 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
 
   out <- newdata
   out$DI  <- DI
-  if (!is.null(DI_loc)) out$DI_location <- DI_loc
+  # NULL removes the column: `newdata` can be an earlier result, whose
+  # location index was kept beside this model's DI.
+  out$DI_location <- DI_loc
   out$AOA <- inside
 
   structure(

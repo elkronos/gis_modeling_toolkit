@@ -828,7 +828,11 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
                               fill = NA, colour = "grey45", linewidth = 0.25)
   p <- p +
     ggplot2::geom_sf(data = dat, ggplot2::aes(colour = .data$.fold)) +
-    ggplot2::scale_colour_viridis_d(name = "Fold", na.value = "grey80") +
+    # One key per fold: past 20 (leave-one-out has one per point) the legend
+    # took most of the figure and told no colour from the next.
+    ggplot2::scale_colour_viridis_d(
+      name = "Fold", na.value = "grey80",
+      guide = if (length(unique(stats::na.omit(dat$.fold))) > 20L) "none" else "legend") +
     ggplot2::labs(
       title = sprintf("%s folds (k = %s)", folds$method, folds$k),
       subtitle = .fold_subtitle(folds)

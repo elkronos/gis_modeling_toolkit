@@ -1,0 +1,63 @@
+# R CMD check on macOS, with the steps of R-CMD-check.yaml.
+#
+# It is a workflow of its own so that a Mac runner that is slow to come, is
+# cancelled or never arrives does not hold up or fail the check on Linux and
+# Windows.  Time in the queue is not counted by timeout-minutes, so inside the
+# matrix nothing bounded the wait.  A run that ends in a test failure is a
+# finding like any other.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+name: check-macos
+
+permissions: read-all
+
+concurrency:
+  group: check-macos-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check-macos:
+    runs-on: macos-latest
+    name: macos-latest (release)
+    timeout-minutes: 120
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      # The whole test suite.
+      NOT_CRAN: true
+      _R_CHECK_FORCE_SUGGESTS_: false
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        timeout-minutes: 15
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      # The packages of the matrix in R-CMD-check.yaml, which says why these.
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        timeout-minutes: 40
+        with:
+          dependencies: '"hard"'
+          extra-packages: |
+            any::rcmdcheck
+            any::knitr
+            any::rmarkdown
+            any::ggplot2
+            any::gstat
+            any::testthat
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          upload-snapshots: true
+          build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'

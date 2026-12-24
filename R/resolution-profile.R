@@ -1109,7 +1109,9 @@
 #'     the optimism of its own cell means, over the \eqn{L_m} cells its scored
 #'     points fall in) and the last is the variance of cell means built from
 #'     all \eqn{N}, which is what the tessellation will carry.  With no
-#'     subsample it is the formula above.
+#'     subsample it is the formula above.  Where some points have no
+#'     response, \eqn{L} in that last term counts the cells that hold one
+#'     with a response, since the others carry no mean.
 #'     On a smooth field with little noise the approximation keeps improving
 #'     as cells shrink and the penalty is too small to stop it, so the
 #'     minimum of \eqn{C_p} is the support ceiling and \code{min_cell_n} is
@@ -1460,9 +1462,12 @@
 #'   \code{moran_z} regresses the cell means on the cell-mean predictors.
 #' @param levels Optional integer vector of level counts to score, replacing
 #'   the ladder; values below 2, above the number of distinct locations, or
-#'   at or above the number of points, are dropped (k-means cannot place more
-#'   centres than there are distinct points, and \code{stats::kmeans()}
-#'   refuses as many centres as points).  When none is left the call stops
+#'   at or above the number of points, are dropped with a warning (k-means
+#'   cannot place more centres than there are distinct points, and
+#'   \code{stats::kmeans()} refuses as many centres as points).  The points
+#'   are those the levels are fitted to, so a layer of more than
+#'   \code{sample_n} points needs a larger \code{sample_n} for levels above
+#'   it.  When none is left the call stops
 #'   with an error, before the variogram is estimated or read, so it raises
 #'   no warning about the variogram.
 #' @param n_levels Number of levels on the ladder.  Default 20.  The ladder
@@ -2179,6 +2184,9 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
   resp <- NULL; pred <- NULL
   if (has_resp) {
     df <- sf::st_drop_geometry(data_sf)
+    if (length(response_var) != 1L)
+      stop("resolution_profile(): `response_var` must be a single column name.",
+           call. = FALSE)
     if (!(response_var %in% names(df)))
       stop(sprintf("resolution_profile(): column '%s' not found.", response_var), call. = FALSE)
     if (!(is.numeric(df[[response_var]]) || is.logical(df[[response_var]])))
@@ -2365,6 +2373,9 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
   refit_rows <- if (length(idx) < n_all && is.null(est))
     list(xy = unname(xy[ord, , drop = FALSE]), iter_max = as.integer(part_iter))
   else NULL
+  # The layer's rows with a response, for the cells that carry a mean (`cp`).
+  xy_resp <- if (has_resp && n_resp > 0L && n_resp < n_all)
+    unname(xy[resp_ok, , drop = FALSE])
   xy <- xy[idx, , drop = FALSE]
   data_sf <- data_sf[idx, , drop = FALSE]
   if (has_resp) { resp <- resp[idx]; resp_ok <- resp_ok[idx] }
@@ -2552,10 +2563,25 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
     # the warning said "the profile scores 2 cells" over a table of three
     # levels.
     if (levels_given) {
-      levels <- sort(unique(as.integer(levels)))
-      levels <- levels[!is.na(levels) & levels >= 2L & levels <= k_cap_fit]
+      levels <- sort(unique(trunc(as.numeric(levels))))
+      # The bound is the subsample's where there is one.  A level above it
+      # used to vanish from the table without a word, though the layer has
+      # the points for it.
+      gone   <- levels[levels < 2L | levels > k_cap_fit]
+      levels <- as.integer(levels[levels >= 2L & levels <= k_cap_fit])
+      why <- if (length(gone))
+        sprintf("%s: a level needs 2 to %d cells here%s",
+                paste(format(gone, scientific = FALSE, trim = TRUE), collapse = ", "), as.integer(k_cap_fit),
+                if (n < n_all && any(gone > k_cap_fit & gone <= k_cap_all))
+                  sprintf(paste0(", the most the subsample of %d of the %d ",
+                                 "points can hold. Raise `sample_n` for more"),
+                          n, n_all)
+                else "")
       if (!length(levels))
-        stop("resolution_profile(): no usable value in `levels`.", call. = FALSE)
+        stop("resolution_profile(): no usable value in `levels`",
+             if (is.null(why)) "" else paste0(" (", why, ")"), ".", call. = FALSE)
+      if (length(gone))
+        .warn_and_log("resolution_profile(): dropped from `levels`: %s.", why)
     }
     # Fewer than two cells that meet min_cell_n, or one distinct location, is
     # no ladder at all.  The ceiling used to be raised to 2 without a word:
@@ -3295,7 +3321,14 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
     converged_v[i]    <- isTRUE(kb$converged)
     sizes <- tabulate(cl, nbins = L)
     L_fit <- sum(sizes > 0L)
-    L_fit_v[i] <- L_fit
+    # Nor has a cell whose points all lack a response a mean: with a response
+    # over a quarter of the extent, counting those cells put the minimum of
+    # `cp` at 48 cells where the error it estimates was least at 81.
+    L_fit_v[i] <- if (is.null(xy_resp)) L_fit
+      else if (n == n_all) length(unique(cl[resp_ok]))
+      else length(unique(.nearest_centre(xy_resp[, 1L], xy_resp[, 2L],
+                                         kb$centers[, 1L], kb$centers[, 2L],
+                                         backend("FNN"))))
     if (L_fit < L)
       .warn_classed("spatialkit_empty_cells",
                     paste0("resolution_profile(): at %d cells, %d of the centres hold no ",

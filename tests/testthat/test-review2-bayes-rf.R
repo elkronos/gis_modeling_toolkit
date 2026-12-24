@@ -254,11 +254,11 @@ test_that("predict.rf_fit() raises ranger's reason instead of returning NA", {
   fit <- fit_rf_model(d, "z", c("a", "b"), num_trees = 50)
   nd  <- d[1:10, ]
   expect_error(predict(fit, nd, type = "se"),
-               "predict.rf_fit\\(\\): ranger's predict\\(\\) failed: .*keep.inbag")
+               "predict.rf_fit\\(\\): `type = \"se\"` is not supported")
   expect_error(predict(fit, nd, type = "quantiles"),
                "predict.rf_fit\\(\\): ranger's predict\\(\\) failed: .*quantreg")
   # model_metrics() used to report n = 0 from the NA vector.
-  expect_error(model_metrics(fit, newdata = nd, type = "se"), "keep.inbag")
+  expect_error(model_metrics(fit, newdata = nd, type = "quantiles"), "quantreg")
   # The documented matrix rejection is unchanged.
   fq <- fit_rf_model(d, "z", c("a", "b"), num_trees = 50, quantreg = TRUE)
   expect_error(predict(fq, nd, type = "quantiles"), "matrix rather than one value")
