@@ -46,10 +46,11 @@ A data.frame with one row per model and columns for model name, all
 regression metrics, and `metric_basis`: what the row's metrics were
 computed on, `"in-sample"` (fitted values), `"out-of-bag"` (an
 `rf_fit`'s fitted values, see "What the metrics are computed on") or
-`"newdata"`. Rows with different bases do not compare like for like. An
-element that is not a `spatial_fit` is skipped, with a logged warning,
-and has no row; a list in which no element is a `spatial_fit` is an
-error.
+`"newdata"`. Rows with different bases do not compare like for like. Nor
+do rows with different `n`, which a model gets where it cannot predict
+every row, and a warning gives the counts. An element that is not a
+`spatial_fit` is skipped, with a logged warning, and has no row; a list
+in which no element is a `spatial_fit` is an error.
 
 ## Details
 

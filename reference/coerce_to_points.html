@@ -11,7 +11,7 @@ order."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">spatialkit</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -179,7 +179,8 @@ written across longitude 180, from 179.5 to -179.5) GEOS reads the long
 way round the globe, so its point is tested on the polygon read on the
 sphere with s2; when it does not lie on it, the point is taken again
 with the longitudes below 0 read from 180 to 360, and brought back into
--180 to 180. A polygon whose point lies on it neither way, or that s2
+-180 to 180. One written across longitude 0 from 359 to 1 is read with
+the longitudes above 180 below 0 instead, here and below. A polygon whose point lies on it neither way, or that s2
 cannot read, keeps GEOS's point, and a warning of class
 <code>spatialkit_surface_point_off</code> gives its rows of <code>x</code> (<code>rows</code>). When <code>x</code>
 has no CRS and the lon/lat test of <code><a href="ensure_projected.html">ensure_projected()</a></code> takes its

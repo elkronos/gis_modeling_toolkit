@@ -13,7 +13,7 @@ kept by keep_unassigned."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">spatialkit</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -141,7 +141,8 @@ other.</p></dd>
 <dt id="arg-largest">largest<a class="anchor" aria-label="anchor" href="#arg-largest"></a></dt>
 <dd><p>Logical; when <code>features_sf</code> is itself polygonal, keep
 the polygon with the largest overlap. Default TRUE. Ignored for point and
-line features. A feature that only touches the polygon layer (shares an
+line features, and, with a warning, for a layer that holds polygons
+beside points or lines. A feature that only touches the polygon layer (shares an
 edge or a corner with it, with no overlap area) has no largest overlap
 and is unassigned, in any CRS; with <code>largest = FALSE</code> the default
 <code>st_intersects</code> counts touching, so such a feature is assigned.

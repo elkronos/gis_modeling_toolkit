@@ -13,7 +13,7 @@ cross-validated performance estimate can be expected to hold."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">spatialkit</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -171,7 +171,8 @@ threshold from the rule.</p></dd>
 
 <dt id="arg-normalizer-max-n">normalizer_max_n<a class="anchor" aria-label="anchor" href="#arg-normalizer-max-n"></a></dt>
 <dd><p>Subsample the training data to this many points when
-computing the mean pairwise distance, which is quadratic. Default 5000.
+computing the mean pairwise distance, which is quadratic. Default 5000;
+at least 2.
 The subsample is drawn from the training rows in a fixed order (by the
 predictors, and for the location index by the coordinates), so it does
 not depend on the row order of the training data.</p></dd>
@@ -213,7 +214,10 @@ index). See
 alternatives; <code>"indicator"</code> codes each level as a 0/1 column and
 marks a prediction row on a level no training row has as outside
 (<code>DI = Inf</code>); <code>"drop"</code> computes the index on the other
-predictors and logs which were left out. See <em>Limitations</em> for the
+predictors and logs which were left out. A <code>Date</code>, a
+<code>POSIXt</code> or a <code>difftime</code> is read as a number (a
+<code>difftime</code> in the unit it has in the training data) and must be of
+the same class in both layers. See <em>Limitations</em> for the
 scaling <code>"indicator"</code> uses.</p></dd>
 
 </dl></div>

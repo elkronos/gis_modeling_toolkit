@@ -1,5 +1,194 @@
 # Changelog
 
+## spatialkit 3.0.0.9000
+
+Fixes from a review of every file under `R/`. Results change only where
+an entry says so.
+
+### Results that change
+
+- **Voronoi cells of points on one circle could overlap or be missing.**
+  For a ring of points, or a grid turned by some angle, GEOS can return
+  a diagram that does not tile the plane, and
+  [`create_voronoi_polygons()`](https://elkronos.github.io/gis_modeling_toolkit/reference/create_voronoi_polygons.md)
+  and `build_tessellation(method = "voronoi")` passed it on, often
+  without a warning: the 108 cells of an 18 x 6 grid turned 15 degrees
+  summed to 11.8 times the area they stand in. The diagram is now
+  checked, and drawn again with the points moved by a few parts in 10^9
+  of the extent, or at most three in 10^7, when it is not a partition.
+
+- **`build_tessellation(method = "triangles")` no longer returns
+  triangles without area** on a turned grid, nor assigns points to them.
+
+- **Longitudes written 0 to 360 are read on the circle.** A layer on
+  both sides of Greenwich in that form was projected about longitude
+  180, with distances 0.8 to 1.3 times the true ones over Britain. Lines
+  that cross longitude 180 in a layer that covers the globe keep their
+  own midpoint, and a polygon written from 359 to 1 is centred on 0.
+
+- **Mallows’ `cp` counts only cells that hold a response.** Where the
+  response covers part of the points,
+  [`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md)
+  charged for cells that carry no mean, which pulled the count that `cp`
+  chooses to coarser ones. Layers with a response on every row are
+  unchanged.
+
+- **[`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md)
+  and
+  [`cv_block_size_sweep()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_block_size_sweep.md)
+  build their folds on the rows a model can use**, as the `cv_*()`
+  functions do. On a layer that also carries rows without a response,
+  blocks were laid out and balanced over those rows too.
+
+- [`area_of_applicability()`](https://elkronos.github.io/gis_modeling_toolkit/reference/area_of_applicability.md)
+  no longer places a grid’s own locations outside the area by the last
+  bits of their coordinates.
+
+- [`assign_features_to_polygons()`](https://elkronos.github.io/gis_modeling_toolkit/reference/assign_features_to_polygons.md)
+  keeps the largest-overlap rule when one row is empty, and warns when
+  points or lines among the polygons stop it from being used.
+
+- [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
+  returns the right mean and standard deviation for a predictor named
+  like one of its own output columns (`resp_mean_*`), and the right
+  design effect for the rows without a cell when one of them has no
+  response. A partly named `agg_funs`, such as
+  `list(mean, md = median)`, keeps the names it has: the second gives
+  `resp_md_*`, not `resp_agg2_*`.
+
+- The spatial share of a Gaussian process is reported only under an
+  identity link. With `gaussian(link = "log")` it mixed two scales, and
+  a strong surface could read as “no signal above floor”.
+
+- [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
+  detrends on predictors whose names are not syntactic, in place of
+  falling back to the raw response.
+
+### New warnings and errors
+
+- [`predict()`](https://rdrr.io/r/stats/predict.html) stops when a date,
+  date-time or duration predictor arrives in another class or unit, and
+  [`area_of_applicability()`](https://elkronos.github.io/gis_modeling_toolkit/reference/area_of_applicability.md)
+  when it comes in another class than the training data’s. A random
+  forest read the other unit without a word.
+
+- [`evaluate_insample()`](https://elkronos.github.io/gis_modeling_toolkit/reference/evaluate_insample.md)
+  and
+  [`compare_models()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models.md)
+  warn when the models are scored on different numbers of rows.
+
+- [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
+  warns, with class `spatialkit_fold_args_ignored`, of an argument the
+  chosen `method` does not read, and stops on a misspelt
+  `predictor_vars` or an invalid `range_frac`, which switched its
+  leakage check off. It and
+  [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
+  stop when the response is among `predictor_vars`.
+
+- [`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md)
+  warns of the `levels` it drops and names `sample_n` where that is the
+  bound.
+
+- [`select_features_forward()`](https://elkronos.github.io/gis_modeling_toolkit/reference/select_features_forward.md)
+  stops at once on a response among the candidates or a name no formula
+  can hold, and warns with the reason when a set cannot be
+  cross-validated.
+
+- [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md)
+  refuses `classification` and `probability` forests, a non-logical
+  `include_coords`, and a predictor named `..x` or `..y` beside
+  `include_coords = TRUE`.
+  [`predict()`](https://rdrr.io/r/stats/predict.html) on a forest
+  refuses `type = "se"`, which returned the predictions.
+
+- [`gwr_model_selection()`](https://elkronos.github.io/gis_modeling_toolkit/reference/gwr_model_selection.md)
+  refuses the categorical and binary responses
+  [`fit_gwr_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.md)
+  refuses, and the GWR functions refuse an `adaptive` that is not `TRUE`
+  or `FALSE`.
+
+- [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
+  and
+  [`kriging_adequacy()`](https://elkronos.github.io/gis_modeling_toolkit/reference/kriging_adequacy.md)
+  refuse an ID column named like a column of their result, and
+  [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
+  a name used twice in `agg_funs`.
+
+- [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md)
+  refuses rows that all share one location.
+
+- [`residual_morans_i()`](https://elkronos.github.io/gis_modeling_toolkit/reference/residual_morans_i.md)
+  returns `NULL` with a warning, and
+  [`compare_models()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models.md)
+  a table without it, where rows that share a location would make more
+  than 50 million neighbour weights, about 7,000 rows at one place.
+
+- [`determine_optimal_levels()`](https://elkronos.github.io/gis_modeling_toolkit/reference/determine_optimal_levels.md),
+  [`cv_block_size_sweep()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_block_size_sweep.md),
+  [`gp_lengthscale_bounds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/gp_lengthscale_bounds.md),
+  [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md)
+  and
+  [`area_of_applicability()`](https://elkronos.github.io/gis_modeling_toolkit/reference/area_of_applicability.md)
+  name a setting they cannot use, in place of a base R error.
+
+### Other fixes
+
+- `predict_surface(se = TRUE)` returns `.pred_se` for a GWR.
+
+- [`predict()`](https://rdrr.io/r/stats/predict.html) on a Bayesian fit
+  takes 0/1 for a logical predictor and the reverse, and ignores a
+  response column of any type in `newdata`. Each made every prediction
+  `NA`.
+
+- [`area_of_applicability()`](https://elkronos.github.io/gis_modeling_toolkit/reference/area_of_applicability.md)
+  accepts dates, date-times and durations, and removes a `DI_location`
+  column left by an earlier call.
+
+- [`residual_morans_i()`](https://elkronos.github.io/gis_modeling_toolkit/reference/residual_morans_i.md)
+  gives the same test for `weights` in any unit; small ones were
+  refused.
+
+- A seed count that is not whole is rounded down;
+  [`voronoi_seeds_random()`](https://elkronos.github.io/gis_modeling_toolkit/reference/voronoi_seeds_random.md)
+  and
+  [`get_voronoi_seeds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/get_voronoi_seeds.md)
+  stopped on it.
+
+- `build_tessellation(method = "triangles")` takes one MULTIPOINT of
+  three or more vertices.
+
+- [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md)
+  fits `splitrule = "poisson"` on large counts.
+
+- [`predict_surface()`](https://elkronos.github.io/gis_modeling_toolkit/reference/predict_surface.md)
+  takes `cell_size` for points along one axis and `n_cells` up to its
+  documented maximum.
+  [`kriging_adequacy()`](https://elkronos.github.io/gis_modeling_toolkit/reference/kriging_adequacy.md)
+  takes neighbour limits above R’s largest integer.
+  [`cell_values_at()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cell_values_at.md)
+  takes cells with an empty geometry of any type.
+
+- Folds keep a CRS that has no name, so a layer in another unit is not
+  compared with them as if it were in the same one.
+
+- [`print()`](https://rdrr.io/r/base/print.html) and
+  [`summary()`](https://rdrr.io/r/base/summary.html) show errors below
+  0.001 or from 1e6 to four significant digits,
+  [`print()`](https://rdrr.io/r/base/print.html) on a GWR selection
+  takes `n = Inf`,
+  [`plot_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/plot_folds.md)
+  leaves out the legend above 20 folds, and the `formula` of
+  [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md)
+  and
+  [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)
+  is one string.
+
+- Faster: clipping cells to a detailed boundary (about 5 times on 5,000
+  cells), Moran’s I with many rows at one location,
+  [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md)
+  on leave-one-out folds, the design effect over many cells, and the
+  reduction of MULTIPOINT and MULTILINESTRING layers to points.
+
 ## spatialkit 3.0.0
 
 CRAN release: 2026-11-23

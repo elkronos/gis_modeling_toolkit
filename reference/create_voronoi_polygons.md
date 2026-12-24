@@ -350,11 +350,11 @@ res$cells   # one polygon per unique point, with stable cell_id
 #> 3  POLYGON ((500007.1 5000040,...       3
 #> 4  POLYGON ((500024.2 5000020,...       4
 #> 5  POLYGON ((500048.1 5000053,...       5
-#> 6  POLYGON ((500025 5000064, 5...       6
+#> 6  POLYGON ((500048.1 5000053,...       6
 #> 7  POLYGON ((500055.9 5000081,...       7
 #> 8  POLYGON ((500037.4 5000019,...       8
 #> 9  POLYGON ((500071.5 5000085,...       9
-#> 10 POLYGON ((500044.6 5000033,...      10
+#> 10 POLYGON ((500044.6 5000030,...      10
 res$index   # cell_id assignment for each input point
 #>  [1]  5  6  9 15  2 13 14 11  8  1  3  4 10  7 12
 ```

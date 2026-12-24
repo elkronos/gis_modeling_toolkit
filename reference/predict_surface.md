@@ -95,8 +95,8 @@ predict_surface(
 - ...:
 
   Passed to [`predict()`](https://rdrr.io/r/stats/predict.html), e.g.
-  `type = "predict"` for a `bayesian_fit`. Not `draws`, which this
-  function sets itself and refuses here.
+  `type = "predict"` for a `bayesian_fit`. Not `draws` or `se.fit`,
+  which this function sets itself and refuses here.
 
 ## Value
 

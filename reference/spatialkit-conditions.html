@@ -11,7 +11,7 @@ be caught by name."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">spatialkit</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -204,7 +204,10 @@ applied, and <code><a href="select_resolution.html">select_resolution()</a></cod
 <code><a href="cv_gwr.html">cv_gwr()</a></code>, <code><a href="cv_bayes.html">cv_bayes()</a></code> and <code><a href="compare_models_cv.html">compare_models_cv()</a></code>. <code>block_size</code> or
 <code>auto_range = TRUE</code> was given beside <code>folds</code>, which leaves them nothing
 to size. Drop them, or leave out <code>folds</code> so the function builds the
-blocks.</p></li>
+blocks.
+Raised by <code><a href="make_folds.html">make_folds()</a></code> too, for an argument its <code>method</code> does not
+read, such as <code>block_size</code> or <code>group_var</code> with the default
+<code>"random_kfold"</code>: name the <code>method</code> that reads it.</p></li>
 <li><p><code>spatialkit_gp_adequacy</code>. Raised by <code><a href="fit_bayesian_spatial_model.html">fit_bayesian_spatial_model()</a></code>,
 <code><a href="cv_bayes.html">cv_bayes()</a></code> and <code><a href="cv_spatial.html">cv_spatial()</a></code>. The basis of the Bayesian GP is too
 coarse: the posterior asks for a shorter length-scale than it resolves,

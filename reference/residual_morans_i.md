@@ -203,15 +203,16 @@ Returns `NULL` with a warning if computation fails, saying why:
 [`fitted()`](https://rdrr.io/r/stats/fitted.values.html) could not be
 formed either (the reason is quoted), fewer than 4 valid residuals, a
 residual vector whose length does not match the fit's `data_sf`, weights
-that sum to less than `.Machine$double.eps`, or residuals that leave I a
-ratio of rounding: they do not vary, or vary by no more than the
-rounding of the response (a standard deviation of 3 units in the last
-place of its largest value, or a root mean square of \\10\epsilon\\
-times that of the response about its centre), or are the OLS residuals
-of an exact fit of the response on the predictors (a root mean square of
-\\10\epsilon\\ times that of the fit's terms). The test reads the
-residuals against the response, so residuals in any unit are scored or
-refused alike, and I, z and the p-value do not depend on the unit.
+that sum to less than `.Machine$double.eps` times the sum of their
+absolute values, or residuals that leave I a ratio of rounding: they do
+not vary, or vary by no more than the rounding of the response (a
+standard deviation of 3 units in the last place of its largest value, or
+a root mean square of \\10\epsilon\\ times that of the response about
+its centre), or are the OLS residuals of an exact fit of the response on
+the predictors (a root mean square of \\10\epsilon\\ times that of the
+fit's terms). The test reads the residuals against the response, so
+residuals in any unit are scored or refused alike, and I, z and the
+p-value do not depend on the unit.
 
 ## Which null, and when it is approximate
 

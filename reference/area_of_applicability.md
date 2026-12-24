@@ -113,8 +113,8 @@ area_of_applicability(
 - normalizer_max_n:
 
   Subsample the training data to this many points when computing the
-  mean pairwise distance, which is quadratic. Default 5000. The
-  subsample is drawn from the training rows in a fixed order (by the
+  mean pairwise distance, which is quadratic. Default 5000; at least 2.
+  The subsample is drawn from the training rows in a fixed order (by the
   predictors, and for the location index by the coordinates), so it does
   not depend on the row order of the training data.
 
@@ -153,7 +153,10 @@ area_of_applicability(
   `"indicator"` codes each level as a 0/1 column and marks a prediction
   row on a level no training row has as outside (`DI = Inf`); `"drop"`
   computes the index on the other predictors and logs which were left
-  out. See *Limitations* for the scaling `"indicator"` uses.
+  out. A `Date`, a `POSIXt` or a `difftime` is read as a number (a
+  `difftime` in the unit it has in the training data) and must be of the
+  same class in both layers. See *Limitations* for the scaling
+  `"indicator"` uses.
 
 ## Value
 

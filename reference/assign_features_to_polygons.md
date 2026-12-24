@@ -81,17 +81,18 @@ assign_features_to_polygons(
 
   Logical; when `features_sf` is itself polygonal, keep the polygon with
   the largest overlap. Default TRUE. Ignored for point and line
-  features. A feature that only touches the polygon layer (shares an
-  edge or a corner with it, with no overlap area) has no largest overlap
-  and is unassigned, in any CRS; with `largest = FALSE` the default
-  `st_intersects` counts touching, so such a feature is assigned. A
-  feature that overlaps two or more polygons by exactly the same area
-  (to 9 significant digits; a square split evenly across a cell edge) is
-  counted in `"ties"` and given to the one `tie_break` names, so the
-  choice does not depend on the order of the polygon rows; where
-  `"smallest_area"` names none, the feature is given no polygon (see
-  `tie_break`). Invalid geometries (usually a self-intersecting ring),
-  whose overlap is undefined, are repaired with
+  features, and, with a warning, for a layer that holds polygons beside
+  points or lines. A feature that only touches the polygon layer (shares
+  an edge or a corner with it, with no overlap area) has no largest
+  overlap and is unassigned, in any CRS; with `largest = FALSE` the
+  default `st_intersects` counts touching, so such a feature is
+  assigned. A feature that overlaps two or more polygons by exactly the
+  same area (to 9 significant digits; a square split evenly across a
+  cell edge) is counted in `"ties"` and given to the one `tie_break`
+  names, so the choice does not depend on the order of the polygon rows;
+  where `"smallest_area"` names none, the feature is given no polygon
+  (see `tie_break`). Invalid geometries (usually a self-intersecting
+  ring), whose overlap is undefined, are repaired with
   [`sf::st_make_valid()`](https://r-spatial.github.io/sf/reference/valid.html)
   for the join, with a warning, and returned as they arrived. If the
   overlap still cannot be computed the function stops: falling back to

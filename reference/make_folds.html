@@ -23,7 +23,7 @@ from their training data with fold_separation()."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">spatialkit</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -142,7 +142,10 @@ on it without reading the text.</p></dd>
 <dt id="arg-method">method<a class="anchor" aria-label="anchor" href="#arg-method"></a></dt>
 <dd><p>One of the six methods in the section "Fold methods":
 <code>"random_kfold"</code> (default), <code>"block_kfold"</code>, <code>"buffered_loo"</code>,
-<code>"leave_location_out"</code>, <code>"nndm"</code> or <code>"knndm"</code>.</p></dd>
+<code>"leave_location_out"</code>, <code>"nndm"</code> or <code>"knndm"</code>.  An argument that only
+another method reads, such as <code>block_size</code> without
+<code>method = "block_kfold"</code>, is ignored with a warning of class
+<code>spatialkit_fold_args_ignored</code>.</p></dd>
 
 
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>

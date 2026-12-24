@@ -51,9 +51,9 @@ predict(object, newdata = NULL, ...)
 - ...:
 
   For a random forest, passed to ranger's predict method; any other name
-  is an error. Arguments that make ranger return a matrix
-  (`predict.all = TRUE`, `type = "quantiles"`, `type = "se"` with
-  `predict.all`) are refused, because the method returns one number per
+  is an error. Arguments that make ranger return a matrix or a second
+  set of numbers (`predict.all = TRUE`, `type = "quantiles"`,
+  `type = "se"`) are refused, because the method returns one number per
   row; call `predict(fit$engine, data = ...)` for those. What ranger
   itself refuses, such as `type = "quantiles"` on a forest grown without
   `quantreg = TRUE`, is an error that gives ranger's reason. `seed`

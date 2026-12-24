@@ -29,7 +29,7 @@ forest, in-sample values for the others."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">spatialkit</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -130,8 +130,8 @@ fitted values.</p></dd>
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>For a random forest, passed to <span class="pkg">ranger</span>'s predict method;
 any other name is an error.  Arguments that make <span class="pkg">ranger</span> return a
-matrix (<code>predict.all = TRUE</code>, <code>type = "quantiles"</code>,
-<code>type = "se"</code> with <code>predict.all</code>) are refused, because the
+matrix or a second set of numbers (<code>predict.all = TRUE</code>, <code>type = "quantiles"</code>,
+<code>type = "se"</code>) are refused, because the
 method returns one number per row; call <code>predict(fit$engine, data =
 ...)</code> for those.  What <span class="pkg">ranger</span> itself refuses, such as
 <code>type = "quantiles"</code> on a forest grown without

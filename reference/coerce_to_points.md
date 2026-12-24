@@ -121,10 +121,12 @@ than 180 degrees of longitude (one written across longitude 180, from
 179.5 to -179.5) GEOS reads the long way round the globe, so its point
 is tested on the polygon read on the sphere with s2; when it does not
 lie on it, the point is taken again with the longitudes below 0 read
-from 180 to 360, and brought back into -180 to 180. A polygon whose
-point lies on it neither way, or that s2 cannot read, keeps GEOS's
-point, and a warning of class `spatialkit_surface_point_off` gives its
-rows of `x` (`rows`). When `x` has no CRS and the lon/lat test of
+from 180 to 360, and brought back into -180 to 180. One written across
+longitude 0 from 359 to 1 is read with the longitudes above 180 below 0
+instead, here and below. A polygon whose point lies on it neither way,
+or that s2 cannot read, keeps GEOS's point, and a warning of class
+`spatialkit_surface_point_off` gives its rows of `x` (`rows`). When `x`
+has no CRS and the lon/lat test of
 [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
 takes its coordinates for degrees, its polygons that span more than 180
 units are read so too, as EPSG:4326, and a warning names the rows whose

@@ -78,7 +78,9 @@ make_folds(
 
   One of the six methods in the section "Fold methods": `"random_kfold"`
   (default), `"block_kfold"`, `"buffered_loo"`, `"leave_location_out"`,
-  `"nndm"` or `"knndm"`.
+  `"nndm"` or `"knndm"`. An argument that only another method reads,
+  such as `block_size` without `method = "block_kfold"`, is ignored with
+  a warning of class `spatialkit_fold_args_ignored`.
 
 - seed:
 

@@ -17,7 +17,7 @@ described under weights."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">spatialkit</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -258,7 +258,7 @@ Returns <code>NULL</code> with a warning if computation fails, saying why:
 formed either (the reason is quoted), fewer than 4 valid
 residuals, a residual vector whose length does not match the fit's
 <code>data_sf</code>, weights that sum to less than
-<code>.Machine$double.eps</code>, or residuals that leave I a ratio of
+<code>.Machine$double.eps</code> times the sum of their absolute values, or residuals that leave I a ratio of
 rounding: they do not vary, or vary by no more than the rounding of the
 response (a standard deviation of 3 units in the last place of its
 largest value, or a root mean square of \(10\epsilon\) times that of

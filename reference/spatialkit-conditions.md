@@ -220,7 +220,11 @@ condition that carries only its message.
   [`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md).
   `block_size` or `auto_range = TRUE` was given beside `folds`, which
   leaves them nothing to size. Drop them, or leave out `folds` so the
-  function builds the blocks.
+  function builds the blocks. Raised by
+  [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
+  too, for an argument its `method` does not read, such as `block_size`
+  or `group_var` with the default `"random_kfold"`: name the `method`
+  that reads it.
 
 - `spatialkit_gp_adequacy`. Raised by
   [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md),
