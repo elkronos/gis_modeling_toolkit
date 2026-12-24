@@ -26,8 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          # macOS is in check-macos.yaml: a wait for a Mac runner is not
-          # counted by timeout-minutes and left this whole run pending.
+          # macOS is in check-macos.yaml, started by hand: a job for which
+          # GitHub has no Mac fails the run it is in.
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
           - {os: ubuntu-latest,  r: 'release'}

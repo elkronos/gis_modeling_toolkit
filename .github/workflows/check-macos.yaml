@@ -1,23 +1,16 @@
 # R CMD check on macOS, with the steps of R-CMD-check.yaml.
 #
-# It is a workflow of its own so that a Mac runner that is slow to come, is
-# cancelled or never arrives does not hold up or fail the check on Linux and
-# Windows.  Time in the queue is not counted by timeout-minutes, so inside the
-# matrix nothing bounded the wait.  A run that ends in a test failure is a
-# finding like any other.
+# Started by hand (Actions > check-macos > Run workflow), and before a release.
+# It does not run on a push or a pull request: when GitHub has no Mac for a
+# job it cancels the job after 15 minutes and marks the run as failed, though
+# nothing was checked, and no setting of the workflow changes that.
+# continue-on-error on the job was tried, and the run still failed.
 on:
-  push:
-    branches: [main, master]
-  pull_request:
   workflow_dispatch:
 
 name: check-macos
 
 permissions: read-all
-
-concurrency:
-  group: check-macos-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: true
 
 jobs:
   check-macos:
