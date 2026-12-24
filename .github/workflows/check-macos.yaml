@@ -3,8 +3,12 @@
 # It is a workflow of its own so that a Mac runner that is slow to come, is
 # cancelled or never arrives does not hold up or fail the check on Linux and
 # Windows.  Time in the queue is not counted by timeout-minutes, so inside the
-# matrix nothing bounded the wait.  A run that ends in a test failure is a
-# finding like any other.
+# matrix nothing bounded the wait.
+#
+# GitHub also marks a run as failed when it finds no Mac for it.  So the check
+# itself never fails the run (continue-on-error); the job after it, on Linux,
+# does, when R CMD check ran and found an error.  A check that did not run or
+# did not finish leaves a warning.
 on:
   push:
     branches: [main, master]
@@ -24,6 +28,9 @@ jobs:
     runs-on: macos-latest
     name: macos-latest (release)
     timeout-minutes: 120
+    continue-on-error: true
+    outputs:
+      check: ${{ steps.outcome.outputs.check }}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -58,6 +65,29 @@ jobs:
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2
+        id: check
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+
+      - name: Pass on how the check ended
+        id: outcome
+        if: always()
+        run: echo "check=${{ steps.check.outcome }}" >> "$GITHUB_OUTPUT"
+
+  macos-result:
+    needs: check-macos
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    name: macOS result
+    timeout-minutes: 5
+    steps:
+      - name: Fail only on an error R CMD check found
+        env:
+          CHECK: ${{ needs.check-macos.outputs.check }}
+        run: |
+          case "$CHECK" in
+            success) echo "R CMD check passed on macOS." ;;
+            failure) echo "::error::R CMD check failed on macOS; see the log of the macos-latest job."; exit 1 ;;
+            *) echo "::warning::R CMD check did not run to its end on macOS (${CHECK:-no runner}), so this commit is not checked there." ;;
+          esac
