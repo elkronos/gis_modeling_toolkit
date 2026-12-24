@@ -431,6 +431,30 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
   if (length(candidate_vars) == 0L)
     stop("select_features_forward(): no candidate variables supplied.", call. = FALSE)
 
+  # Checked here, once.  In the sweep each of these stopped cv_spatial() for
+  # every set that held the name, and the candidate read NA, or nothing was
+  # selected, without a word.
+  if (!is.character(response_var) || length(response_var) != 1L || is.na(response_var))
+    stop("select_features_forward(): `response_var` must be a single column name.",
+         call. = FALSE)
+  if (!(response_var %in% names(train_sf)))
+    stop(sprintf("select_features_forward(): response '%s' is absent from `train_sf`.",
+                 response_var), call. = FALSE)
+  if (response_var %in% candidate_vars)
+    stop(sprintf(paste0("select_features_forward(): the response '%s' is also in ",
+                        "`candidate_vars`."), response_var), call. = FALSE)
+  bad <- setdiff(c(response_var, candidate_vars),
+                 make.names(c(response_var, candidate_vars)))
+  if (length(bad))
+    stop("select_features_forward(): column name(s) ",
+         paste(sQuote(bad), collapse = ", "), " are not syntactically valid R ",
+         "names, and the models are built from formulas. Rename the column(s), ",
+         "e.g. with names(x) <- make.names(names(x)).", call. = FALSE)
+  if (!is.null(max_vars))
+    .check_scalar(max_vars, "max_vars", "select_features_forward", min = 0)
+  if (!identical(max_fits, Inf))
+    .check_scalar(max_fits, "max_fits", "select_features_forward", min = 1)
+
   # Every candidate set must be scored on the SAME observations.  cv_spatial()
   # re-runs prep_model_data() per candidate, which drops rows that are NA in
   # THAT candidate's columns -- so without this, a step compares an RMSE over
@@ -512,7 +536,7 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
                      "default, inside blocked outer folds."))
 
   p <- length(candidate_vars)
-  max_steps <- if (is.null(max_vars)) p else min(p, as.integer(max_vars))
+  max_steps <- if (is.null(max_vars)) p else as.integer(min(p, max_vars))
   # sweep cost: p + (p-1) + ... over at most max_steps rounds, times k folds
   est_fits <- sum(p - seq_len(max_steps) + 1L) * k
   if (est_fits > max_fits)
@@ -521,9 +545,8 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
                         "Reduce candidates, lower k, set max_vars, or raise ",
                         "max_fits deliberately. Nesting a sweep inside ",
                         "leave-one-out outer folds multiplies this by n."),
-                 est_fits, p, k, max_fits), call. = FALSE)
+                 est_fits, p, k, as.integer(min(max_fits, .Machine$integer.max))), call. = FALSE)
 
-  better <- if (metric == "R2") function(a, b) a > b else function(a, b) a < b
   worst  <- if (metric == "R2") -Inf else Inf
 
   # Build the inner folds ONCE, before the sweep.
@@ -573,6 +596,8 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
   # The classes of the models the learner returns, noted as they are fitted:
   # the fold-mean baseline means something different for a GWR (see below).
   fit_classes <- character(0)
+  # Why cv_spatial() stopped on a set, by set.
+  failed <- list()
   run_set <- function(vars, inner_fit = function(tr) fit_fn(tr, vars)) {
     noting_fit <- function(tr) {
       f <- inner_fit(tr)
@@ -594,8 +619,15 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
       warning = function(w)
         if (.is_failed_folds_warning(w)) invokeRestart("muffleWarning")),
       silent = TRUE)
-    if (inherits(res, "try-error") || !is.data.frame(res$predictions))
+    if (inherits(res, "try-error")) {
+      # Not a failed fold, which cv_spatial() reports: it did not run.  The
+      # null model (no variables) may be one the learner cannot fit.
+      if (length(vars))
+        failed[[paste(vars, collapse = ", ")]] <<-
+          trimws(conditionMessage(attr(res, "condition")))
       return(NULL)
+    }
+    if (!is.data.frame(res$predictions)) return(NULL)
     pr <- res$predictions
     pr[is.finite(pr$y) & is.finite(pr$yhat), , drop = FALSE]
   }
@@ -822,6 +854,15 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
           sum(ref_ids %in% runs[[j]]$`..row_id`)), character(1)),
           collapse = ", "),
         length(ref_ids), if (length(short) == 1L) "it is" else "they are")
+
+    if (length(failed)) {
+      .warn_and_log(paste0(
+        "select_features_forward(): step %d: %d of the %d sets could not be ",
+        "cross-validated and scored NA. {%s}: %s"),
+        length(selected) + 1L, length(failed), length(runs),
+        names(failed)[1L], failed[[1L]])
+      failed <- list()
+    }
 
     if (all(is.na(step_scores))) {
       .msg("select_features_forward(): every candidate failed to score at step ",

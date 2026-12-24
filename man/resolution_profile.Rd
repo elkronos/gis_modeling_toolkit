@@ -58,9 +58,12 @@ on the predictors, the variogram is estimated from those residuals, and
 
 \item{levels}{Optional integer vector of level counts to score, replacing
 the ladder; values below 2, above the number of distinct locations, or
-at or above the number of points, are dropped (k-means cannot place more
-centres than there are distinct points, and \code{stats::kmeans()}
-refuses as many centres as points).  When none is left the call stops
+at or above the number of points, are dropped with a warning (k-means
+cannot place more centres than there are distinct points, and
+\code{stats::kmeans()} refuses as many centres as points).  The points
+are those the levels are fitted to, so a layer of more than
+\code{sample_n} points needs a larger \code{sample_n} for levels above
+it.  When none is left the call stops
 with an error, before the variogram is estimated or read, so it raises
 no warning about the variogram.}
 
@@ -938,7 +941,9 @@ terms estimate the approximation error from the subsample (adding back
 the optimism of its own cell means, over the \eqn{L_m} cells its scored
 points fall in) and the last is the variance of cell means built from
 all \eqn{N}, which is what the tessellation will carry.  With no
-subsample it is the formula above.
+subsample it is the formula above.  Where some points have no
+response, \eqn{L} in that last term counts the cells that hold one
+with a response, since the others carry no mean.
 On a smooth field with little noise the approximation keeps improving
 as cells shrink and the penalty is too small to stop it, so the
 minimum of \eqn{C_p} is the support ceiling and \code{min_cell_n} is

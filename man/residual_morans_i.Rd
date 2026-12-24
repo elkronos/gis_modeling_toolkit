@@ -144,7 +144,7 @@ Returns \code{NULL} with a warning if computation fails, saying why:
 formed either (the reason is quoted), fewer than 4 valid
 residuals, a residual vector whose length does not match the fit's
 \code{data_sf}, weights that sum to less than
-\code{.Machine$double.eps}, or residuals that leave I a ratio of
+\code{.Machine$double.eps} times the sum of their absolute values, or residuals that leave I a ratio of
 rounding: they do not vary, or vary by no more than the rounding of the
 response (a standard deviation of 3 units in the last place of its
 largest value, or a root mean square of \eqn{10\epsilon} times that of

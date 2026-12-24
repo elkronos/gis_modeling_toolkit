@@ -153,6 +153,9 @@ applied, and \code{\link[=select_resolution]{select_resolution()}} cannot hold \
 \code{auto_range = TRUE} was given beside \code{folds}, which leaves them nothing
 to size. Drop them, or leave out \code{folds} so the function builds the
 blocks.
+Raised by \code{\link[=make_folds]{make_folds()}} too, for an argument its \code{method} does not
+read, such as \code{block_size} or \code{group_var} with the default
+\code{"random_kfold"}: name the \code{method} that reads it.
 \item \code{spatialkit_gp_adequacy}. Raised by \code{\link[=fit_bayesian_spatial_model]{fit_bayesian_spatial_model()}},
 \code{\link[=cv_bayes]{cv_bayes()}} and \code{\link[=cv_spatial]{cv_spatial()}}. The basis of the Bayesian GP is too
 coarse: the posterior asks for a shorter length-scale than it resolves,

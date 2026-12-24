@@ -3846,6 +3846,14 @@ estimate_sac_range <- function(points_sf, response_var,
       stop("estimate_sac_range(): predictor_vars ",
            paste(sQuote(missing_preds), collapse = ", "),
            " not found in the data.", call. = FALSE)
+    # The response explains itself exactly; model.matrix() dropped it from
+    # the design with a warning that named no argument, and the result still
+    # said it was detrended.
+    if (response_var %in% predictor_vars)
+      stop(sprintf(paste0("estimate_sac_range(): the response '%s' is also listed in ",
+                          "`predictor_vars`; a trend cannot be fitted on the ",
+                          "variable itself."), response_var), call. = FALSE)
+    predictor_vars <- unique(predictor_vars)
   }
 
   # Rows with nothing to model go first, before the projection is chosen and
@@ -4023,7 +4031,9 @@ estimate_sac_range <- function(points_sf, response_var,
   c_design <- NULL
   if (has_pred) {
     df <- pts_df
-    fml <- stats::reformulate(predictor_vars, response_var)
+    # Quoted, so that a column is a name and not an expression: "B5-B4"
+    # detrended on B5 less B4 without a word, and "band 4" stopped the parser.
+    fml <- stats::reformulate(sprintf("`%s`", predictor_vars), as.name(response_var))
     # The OLS fit, with a predictor at an offset (1e8 plus a spread of 1, a
     # timestamp in seconds), which lm() drops as collinear with the
     # intercept or fits on the rounding of the offset, taken about its
@@ -5134,6 +5144,34 @@ print.sac_range <- function(x, ...) {
   NA_character_
 }
 
+# The label that is stored with the folds and read back with sf::st_crs().
+# GDAL gives a custom CRS read from a file the input "unknown", which names no
+# CRS: folds built in metres were compared with a layer in kilometres as
+# being in one CRS, both "unknown".  A label that does not give the CRS back
+# is replaced by the WKT, which does.
+.fold_crs_key <- function(x) {
+  lab <- .fold_crs_label(x)
+  if (is.na(lab)) return(lab)
+  cr <- sf::st_crs(x)
+  if (isTRUE(tryCatch(suppressWarnings(sf::st_crs(lab)) == cr, error = function(e) FALSE)))
+    return(lab)
+  cr$wkt
+}
+
+# A stored label for a sentence: the CRS's name in place of a whole WKT.
+.fold_crs_text <- function(label) {
+  if (!is.character(label) || length(label) != 1L || is.na(label) || nchar(label) <= 200L)
+    return(label)
+  nm <- tryCatch(sf::st_crs(label)$Name, error = function(e) NULL)
+  if (is.character(nm) && length(nm) == 1L && !is.na(nm) && nzchar(nm) &&
+      !identical(tolower(nm), "unknown"))
+    return(sprintf("the CRS named '%s'", nm))
+  # A CRS given as a PROJ string is named "unknown": its string says which.
+  p4 <- tryCatch(suppressWarnings(sf::st_crs(label)$proj4string),
+                 error = function(e) NULL)
+  if (is.character(p4) && length(p4) == 1L && !is.na(p4) && nzchar(p4)) p4 else label
+}
+
 
 # -----------------------------------------------------------------------------
 # Fold Construction
@@ -5585,7 +5623,10 @@ print.sac_range <- function(x, ...) {
 #'   on it without reading the text.
 #' @param method One of the six methods in the section "Fold methods":
 #'   `"random_kfold"` (default), `"block_kfold"`, `"buffered_loo"`,
-#'   `"leave_location_out"`, `"nndm"` or `"knndm"`.
+#'   `"leave_location_out"`, `"nndm"` or `"knndm"`.  An argument that only
+#'   another method reads, such as `block_size` without
+#'   `method = "block_kfold"`, is ignored with a warning of class
+#'   `spatialkit_fold_args_ignored`.
 #' @param seed Optional integer RNG seed; `NULL` (default) leaves the draws
 #'   to the session's RNG state.  It draws the partition of `"random_kfold"`,
 #'   the assignment of groups to folds of `"leave_location_out"`, the packing
@@ -6022,6 +6063,19 @@ make_folds <- function(points_sf, k,
            else "a value of length 0", ".", call. = FALSE)
     max_test <- as.integer(max_test)
   }
+  for (nm in c("auto_range", "drop_empty_blocks")) {
+    v <- get(nm)
+    if (!is.logical(v) || length(v) != 1L || is.na(v))
+      stop(sprintf("make_folds(): `%s` must be TRUE or FALSE.", nm), call. = FALSE)
+  }
+  if (!is.null(group_var) &&
+      (!is.character(group_var) || length(group_var) != 1L || is.na(group_var)))
+    stop("make_folds(): `group_var` must be a single column name.", call. = FALSE)
+  .warn_method_args_ignored(
+    method, list(block_size = block_size, block_nx = block_nx, block_ny = block_ny,
+                 auto_range = if (auto_range) TRUE, boundary = boundary,
+                 buffer = buffer, group_var = group_var,
+                 prediction_points = prediction_points, phi = phi))
   # A layer that mixes XY and XYZ (or XYM) geometries is read in x and y
   # from here on, the probe included, and so is one whose geometries carry
   # M, which GEOS refuses (.xy_if_mixed_or_m()); the points reduced from it
@@ -6266,6 +6320,19 @@ make_folds <- function(points_sf, k,
       if (!(response_var %in% names(points_sf)))
         stop(sprintf("make_folds(block_kfold): `response_var` '%s' is not a column of `points_sf`.",
                      response_var), call. = FALSE)
+      # The other arguments of that estimate, for the same reason: a misspelt
+      # predictor or a negative `range_frac` switched the check off.
+      if (length(bad_pv <- setdiff(predictor_vars, names(points_sf))))
+        stop("make_folds(block_kfold): predictor_vars ",
+             paste(sQuote(bad_pv, FALSE), collapse = ", "),
+             " not found in `points_sf`.", call. = FALSE)
+      if (response_var %in% predictor_vars)
+        stop(sprintf(paste0("make_folds(block_kfold): the response '%s' is also ",
+                            "listed in `predictor_vars`."), response_var), call. = FALSE)
+      if (!is.numeric(range_frac) || length(range_frac) != 1L ||
+          !is.finite(range_frac) || range_frac <= 0)
+        stop("make_folds(block_kfold): `range_frac` must be a single positive number; got ",
+             paste(format(range_frac), collapse = ", "), ".", call. = FALSE)
     }
     sac_range <- NA_real_
     size_from_range <- FALSE
@@ -6904,7 +6971,7 @@ make_folds <- function(points_sf, k,
                      # the CRS the caller passed: geographic input is projected
                      # by ensure_projected() to a CRS chosen here.  Record it
                      # so the units are recoverable.
-                     crs = .fold_crs_label(pts),
+                     crs = .fold_crs_key(pts),
                      boundary_supplied = !is.null(boundary))))
   }
 
@@ -7019,7 +7086,7 @@ make_folds <- function(points_sf, k,
     }
 
     # A row that is not held out has no fold: NA in `assignment`.
-    prm <- list(buffer = buffer, crs = .fold_crs_label(pts))
+    prm <- list(buffer = buffer, crs = .fold_crs_key(pts))
     if (!is.null(max_test)) prm$max_test <- max_test
     return(.ret(method, n_s, splits,
                 .safe_tibble(row_id = pts$..row_id,
@@ -7372,7 +7439,7 @@ make_folds <- function(points_sf, k,
                 # A row that is not held out has no fold: NA.
                 .safe_tibble(row_id = row_ids, fold = match(seq_len(n), scored)),
                 c(list(seed = seed, n_prediction_points = nrow(pred),
-                     crs = .fold_crs_label(pts),
+                     crs = .fold_crs_key(pts),
                      min_train = min_train, phi = phi,
                      # The effective buffer each fold ended up with.
                      median_buffer   = stats::median(realised[fin]),
@@ -7585,7 +7652,7 @@ make_folds <- function(points_sf, k,
     return(.ret(method, k, splits,
                 .safe_tibble(row_id = row_ids, fold = lab),
                 list(seed = seed, n_prediction_points = nrow(pred),
-                     crs = .fold_crs_label(pts),
+                     crs = .fold_crs_key(pts),
                      min_train = min_train,
                      # What was chosen: "random", or the clustering and the
                      # number of clusters packed into the k folds.
@@ -8720,6 +8787,36 @@ make_folds <- function(points_sf, k,
 }
 
 
+#' Say which arguments of \code{make_folds()} the method does not read
+#'
+#' \code{method} defaults to random folds, so \code{make_folds(x, k = 5,
+#' block_size = 250)} returned random folds without a word, whose score reads
+#' low where the caller asked for blocks.
+#' @param method The method chosen.
+#' @param given A named list of the arguments, \code{NULL} where not given.
+#' @keywords internal
+#' @noRd
+.warn_method_args_ignored <- function(method, given) {
+  read_by <- list(block_size = "block_kfold", block_nx = "block_kfold",
+                  block_ny = "block_kfold", auto_range = "block_kfold",
+                  boundary = "block_kfold", buffer = "buffered_loo",
+                  group_var = "leave_location_out",
+                  prediction_points = c("nndm", "knndm"), phi = "nndm")
+  given <- names(given)[!vapply(given, is.null, logical(1))]
+  off   <- given[!vapply(read_by[given], function(m) method %in% m, logical(1))]
+  if (!length(off)) return(invisible(FALSE))
+  .warn_classed(
+    "spatialkit_fold_args_ignored",
+    paste0("make_folds(): method = \"%s\" does not use %s. The folds are built ",
+           "without %s."),
+    method,
+    paste(sprintf("`%s` (read by %s)", off, vapply(read_by[off], function(m)
+      paste(sprintf("\"%s\"", m), collapse = " and "), character(1))), collapse = ", "),
+    if (length(off) > 1L) "them" else "it")
+  invisible(TRUE)
+}
+
+
 #' What a score on blocks smaller than the range estimates
 #'
 #' The sentences the five warnings of \code{make_folds(method =
@@ -8924,6 +9021,7 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
   # match.arg() is the whole of kernel validation: it refuses a wrong case,
   # NA or a vector, so a separate repair step after it could never run.
   kernel <- match.arg(kernel)
+  .check_adaptive(adaptive, "cv_gwr")
   # An adaptive count fit_gwr_model() would refuse is refused once, here,
   # instead of in every fold (which returned "all folds failed").
   if (!is.null(bandwidth) && isTRUE(adaptive))
@@ -9052,7 +9150,8 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
        orphan_rows = attr(remapped_folds, "orphans"),
        n_unknown_ids = attr(remapped_folds, "n_unknown_ids"),
        n_dropped = as.integer(.get_row_record(dat_sf, "dropped")$n %||% 0L),
-       formula = deparse(stats::reformulate(predictor_vars, response_var)),
+       formula = paste(trimws(deparse(
+         stats::reformulate(predictor_vars, response_var))), collapse = " "),
        adaptive = adaptive)
 }
 
@@ -9436,7 +9535,8 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
        orphan_rows = attr(remapped_folds, "orphans"),
        n_unknown_ids = attr(remapped_folds, "n_unknown_ids"),
        n_dropped = as.integer(.get_row_record(dat_sf, "dropped")$n %||% 0L),
-       formula = deparse(stats::reformulate(predictor_vars, response_var)),
+       formula = paste(trimws(deparse(
+         stats::reformulate(predictor_vars, response_var))), collapse = " "),
        # Weighted by each fold's n_pred.  Per-fold coverage and CRPS are
        # themselves means over that fold's test rows, so an unweighted mean
        # across folds is NOT the pooled quantity as soon as fold sizes differ

@@ -89,7 +89,8 @@ predictor index. The location index, when there is one, always takes its
 threshold from the rule.}
 
 \item{normalizer_max_n}{Subsample the training data to this many points when
-computing the mean pairwise distance, which is quadratic. Default 5000.
+computing the mean pairwise distance, which is quadratic. Default 5000;
+at least 2.
 The subsample is drawn from the training rows in a fixed order (by the
 predictors, and for the location index by the coordinates), so it does
 not depend on the row order of the training data.}
@@ -121,7 +122,9 @@ index). See
 alternatives; \code{"indicator"} codes each level as a 0/1 column and
 marks a prediction row on a level no training row has as outside
 (\code{DI = Inf}); \code{"drop"} computes the index on the other
-predictors and logs which were left out. See \emph{Limitations} for the
+predictors and logs which were left out. A \code{Date}, a
+\code{POSIXt} or a \code{difftime} is read as a number (a
+\code{difftime} in seconds, whatever its unit). See \emph{Limitations} for the
 scaling \code{"indicator"} uses.}
 }
 \value{

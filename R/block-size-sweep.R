@@ -197,6 +197,8 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
   on.exit(end_run(), add = TRUE)
 
   # The extent the ladder is built over, in the CRS the folds will use.
+  # Stamped before preparation, so that the folds name rows of `data_sf`.
+  if (!("..row_id" %in% names(data_sf))) data_sf$..row_id <- seq_len(nrow(data_sf))
   pts <- prep_model_data(data_sf, response_var, predictor_vars)
   bb  <- sf::st_bbox(pts)
   crs_lbl <- .fold_crs_label(pts)
@@ -313,6 +315,8 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
          "); pass ", if (default_ladder) "`block_sizes`" else "smaller `block_sizes`",
          " or a smaller `k`.", call. = FALSE)
 
+  if (!identical(max_fits, Inf))
+    .check_scalar(max_fits, "max_fits", "cv_block_size_sweep", min = 1)
   n_fits <- length(block_sizes) * k + if (isTRUE(include_random)) k else 0L
   # `n_sizes` is read only for the default ladder.  With `block_sizes`
   # supplied the refusal advised lowering it, which changed nothing; the
@@ -324,7 +328,7 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
                         "`max_fits` if that cost is intended, or %s."),
                  length(block_sizes), k,
                  if (isTRUE(include_random)) sprintf(" + %d for the random reference", k) else "",
-                 n_fits, as.integer(max_fits),
+                 n_fits, as.integer(min(max_fits, .Machine$integer.max)),
                  if (default_ladder && isTRUE(include_random))
                    "lower `n_sizes` or `k`, or pass include_random = FALSE"
                  else if (default_ladder) "lower `n_sizes` or `k`"
@@ -403,12 +407,12 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
                     format(.signif_down(.sweep_largest_size_for_k(bb, k))), k)
   }
 
-  # The folds are built here, on the layer as passed (as compare_models_cv()
-  # does), so that make_folds()'s own record of the grid -- blocks_used, the
+  # The folds are built here, on the rows a model can use (as
+  # compare_models_cv() does, and as the ladder was sized), so that make_folds()'s own record of the grid -- blocks_used, the
   # k actually built -- is to hand; cv_spatial() then runs on them.  No
   # response is handed to make_folds(): its leakage warning would fire at
   # every size below the range, and this sweep is that diagnostic drawn out.
-  if (!("..row_id" %in% names(data_sf))) data_sf$..row_id <- seq_len(nrow(data_sf))
+  probe <- .fold_row_probe(data_sf)
   # make_folds() warns, with the class spatialkit_k_reduced, when it returns
   # fewer folds than asked.  In a sweep that can happen at several sizes (a
   # grid of k or more cells can have fewer than k that hold points), so the
@@ -417,10 +421,11 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
   run_one <- function(bs, method) {
     f <- withCallingHandlers(
       if (identical(method, "random_kfold"))
-        make_folds(data_sf, k = k, method = "random_kfold", seed = seed)
+        make_folds(pts, k = k, method = "random_kfold", seed = seed)
       else
-        make_folds(data_sf, k = k, method = "block_kfold", block_size = bs, seed = seed),
+        make_folds(pts, k = k, method = "block_kfold", block_size = bs, seed = seed),
       spatialkit_k_reduced = function(w) invokeRestart("muffleWarning"))
+    f$params$row_probe <- probe
     args <- c(list(data_sf = data_sf, response_var = response_var,
                    predictor_vars = predictor_vars, fit_fn = fit_fn,
                    folds = f, k = k, seed = seed), dots)
@@ -466,7 +471,11 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
     for (bs in block_sizes) {
       .msg(sprintf("cv_block_size_sweep(): block size %s ...", format(signif(bs, 4))))
       one <- suppressMessages(run_one(bs, "block_kfold"))
-      results[[as.character(signif(bs, 6))]] <- one$cv
+      # Two sizes equal to six figures would share a key, and the second
+      # would replace the first.
+      key <- as.character(signif(bs, 6))
+      if (key %in% names(results)) key <- format(bs, digits = 15)
+      results[[key]] <- one$cv
       rows[[length(rows) + 1L]] <- one$row
     }
   }, caller = "cv_block_size_sweep", refits = TRUE)
@@ -661,6 +670,11 @@ plot.block_size_sweep <- function(x, ...) {
   .need_ggplot("plot.block_size_sweep()")
   df <- as.data.frame(x)
   metric <- attr(x, "metric"); r <- attr(x, "sac_range")
+  needed <- c("block_size", "method", "value", "fold_min", "fold_max")
+  if (is.null(metric) || !all(needed %in% names(x)))
+    stop("plot.block_size_sweep(): this is a column subset of a sweep, which ",
+         "does not carry what the plot is drawn from. Plot the whole result.",
+         call. = FALSE)
   blk <- df[df$method == "block_kfold" & is.finite(df$value), , drop = FALSE]
   if (!nrow(blk))
     stop("plot.block_size_sweep(): no block size produced a finite metric.", call. = FALSE)

@@ -119,8 +119,8 @@
 #' below \code{.RF_Y_MIN} or its largest absolute value, after the centre,
 #' above \code{.RF_Y_MAX}.  Every other response, a constant one among
 #' them, is returned as it is, so its forest is the one it was to the last
-#' bit.  Not under \code{splitrule = "beta"}, which needs the response as
-#' given in (0, 1).
+#' bit.  Not under \code{splitrule = "beta"} or \code{"poisson"}, which need
+#' the response as given, in (0, 1) and non-negative.
 #'
 #' @param y The response.
 #' @param splitrule The \code{splitrule} passed to ranger, or \code{NULL}.
@@ -131,7 +131,7 @@
 #' @noRd
 .rf_response <- function(y, splitrule = NULL) {
   out <- list(y = y, centre = 0, scale = 1)
-  if (identical(splitrule, "beta")) return(out)
+  if (isTRUE(splitrule %in% c("beta", "poisson"))) return(out)
   f <- y[is.finite(y)]
   if (length(f) < 2L || !(max(abs(f)) > 0)) return(out)
   sc <- .spread_scaled(f)
@@ -451,6 +451,15 @@ fit_rf_model <- function(data_sf, response_var, predictor_vars,
     stop("fit_rf_model(): `data_sf` must be an sf object.", call. = FALSE)
   if (!is.logical(replace) || length(replace) != 1L || is.na(replace))
     stop("fit_rf_model(): `replace` must be TRUE or FALSE.", call. = FALSE)
+  # `include_coords = 1` used to be read as FALSE without a word.
+  if (!is.logical(include_coords) || length(include_coords) != 1L ||
+      is.na(include_coords))
+    stop("fit_rf_model(): `include_coords` must be TRUE or FALSE.",
+         call. = FALSE)
+  if (!is.character(response_var) || length(response_var) != 1L ||
+      is.na(response_var))
+    stop("fit_rf_model(): `response_var` must be a single column name.",
+         call. = FALSE)
   # ranger's own default for sample.fraction is ifelse(replace, 1, 0.632);
   # resolve it here so the number that reached the forest is recorded.
   if (is.null(sample_fraction)) {
@@ -471,6 +480,13 @@ fit_rf_model <- function(data_sf, response_var, predictor_vars,
   if (!is.character(predictor_vars) || length(predictor_vars) < 1L)
     stop("fit_rf_model(): `predictor_vars` must name at least one predictor; ",
          "a forest has nothing to split on otherwise.", call. = FALSE)
+  # The coordinates go in under these names and would replace the predictor.
+  own <- intersect(predictor_vars, c("..x", "..y"))
+  if (include_coords && length(own))
+    stop("fit_rf_model(): `include_coords = TRUE` adds the coordinates as ",
+         "'..x' and '..y', which `predictor_vars` also names (",
+         paste(sQuote(own), collapse = ", "), "). Rename the column(s).",
+         call. = FALSE)
 
   # Check the response type BEFORE prep_model_data(), which would otherwise
   # trip over a character column first and report something less useful.
@@ -534,6 +550,14 @@ fit_rf_model <- function(data_sf, response_var, predictor_vars,
                               sprintf("`%s`", repl)), collapse = ", ")),
          call. = FALSE)
   }
+
+  # ranger's other two kinds of forest: the errors this function reports are
+  # those of a regression, and predict() needs one value per row.
+  for (kind in intersect(dot_names, c("classification", "probability")))
+    if (!isFALSE(list(...)[[kind]]) && !is.null(list(...)[[kind]]))
+      stop(sprintf(paste0("fit_rf_model(): `%s` cannot be passed through ",
+                          "`...`: this fits a regression forest. Use ",
+                          "ranger::ranger() directly."), kind), call. = FALSE)
 
   # NULL reaching ranger means "every core" -- ranger resolves it to
   # hardware_concurrency().  Resolve it here instead, to the session's
@@ -1052,6 +1076,13 @@ predict.rf_fit <- function(object, newdata = NULL, ...) {
   # RNG-neutral.
   dots <- list(...)
   if (!("seed" %in% names(dots))) dots$seed <- 1L
+  # ranger then returns the predictions AND the standard errors, and only the
+  # former are read below: the caller took one for the other.
+  if (identical(dots$type, "se"))
+    stop("predict.rf_fit(): `type = \"se\"` is not supported here, because this ",
+         "method must return one prediction per row of newdata. Call ",
+         "predict(<fit>$engine, data = ..., type = \"se\")$se directly instead.",
+         call. = FALSE)
   # Same thread policy as the fit: ranger's predict also defaults to every
   # core when num.threads is unset.
   if (!("num.threads" %in% names(dots)))
@@ -1168,8 +1199,8 @@ print.rf_fit <- function(x, ...) {
   oob_p   <- x$engine$predictions
   no_oob  <- is.numeric(oob_p) && length(oob_p) > 0L && !any(is.finite(oob_p))
   if (is.finite(oob_rmse)) {
-    cat(sprintf("  OOB RMSE: %.4f   OOB R^2: %.4f\n",
-                oob_rmse, .num1(x$info$oob_r_squared)))
+    cat(sprintf("  OOB RMSE: %s   OOB R^2: %.4f\n",
+                .fmt_err(oob_rmse), .num1(x$info$oob_r_squared)))
   } else if (no_oob) {
     cat("  OOB RMSE: undefined (no row is out of bag)\n")
   }

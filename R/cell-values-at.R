@@ -969,7 +969,8 @@ cell_values_at <- function(newdata, values, points, response_var, id_col = "poly
     # polygons are cells without a place, and a location in no polygon is
     # filled as it is beside them.
     polygons <- inherits(values, "sf") && nrow(values) > 0L &&
-      all(sf::st_geometry_type(values, by_geometry = TRUE) %in% c("POLYGON", "MULTIPOLYGON")) &&
+      all(sf::st_geometry_type(values, by_geometry = TRUE) %in% c("POLYGON", "MULTIPOLYGON") |
+            sf::st_is_empty(values)) &&
       any(.located_rows(.drop_empty_parts(values)))
     if (!polygons)
       stop(sprintf(paste0("cell_values_at(): `values` carries no cell polygons, so a ",

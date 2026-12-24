@@ -400,6 +400,23 @@
 .BAYES_NARROW_SD_MAX <- 2^2
 .BAYES_NARROW_CENTRE_RATIO <- 4
 
+
+#' Does a brms family have an identity link for its location?
+#'
+#' @param family As handed to \code{brms::brm()}.
+#' @return \code{TRUE} or \code{FALSE}; \code{FALSE} where it cannot be told.
+#' @keywords internal
+#' @noRd
+.bayes_identity_link <- function(family) {
+  fam <- tryCatch({
+    f <- family
+    if (is.function(f)) f <- f()
+    if (is.character(f)) f <- brms::brmsfamily(f[[1L]])
+    f
+  }, error = function(e) NULL)
+  is.list(fam) && identical(as.character(fam$link)[1L], "identity")
+}
+
 #' The centre and scale the response is handed to brms with
 #'
 #' Stan starts every parameter between -2 and 2, and brms floors the scales
@@ -1164,7 +1181,8 @@
 #' records which.
 #' \itemize{
 #'   \item With a residual standard deviation on the scale of the Gaussian
-#'     process (a gaussian or lognormal family), on the share of the variance
+#'     process (a gaussian or lognormal family
+#'     with an identity link), on the share of the variance
 #'     the process carries, \code{sdgp^2 / (sdgp^2 + sigma^2)}: not identified
 #'     when its 2.5 percent quantile is under 0.01.  On nine fits that
 #'     quantile was 0.000 to 0.003 for the three with nothing to find (white
@@ -2247,6 +2265,11 @@ fit_bayesian_spatial_model <- function(
   # See @details in the roxygen block above.
   x_raw <- coords[, "X"]
   y_raw <- coords[, "Y"]
+  # A GP over one location is a constant, the intercept's job; brms was still
+  # handed its largest basis, after two "no non-missing arguments to min".
+  if (all(x_raw == x_raw[1L]) && all(y_raw == y_raw[1L]))
+    stop("fit_bayesian_spatial_model(): all rows share one location, so there ",
+         "is no spatial structure to estimate.", call. = FALSE)
   x_sc <- .standardise_by(x_raw, mean(x_raw), sd(x_raw), none = NA_real_)
   y_sc <- .standardise_by(y_raw, mean(y_raw), sd(y_raw), none = NA_real_)
   # An axis without spread takes the other axis's scale (1 where neither has
@@ -3121,7 +3144,11 @@ fit_bayesian_spatial_model <- function(
       sdgp_draws  <- one_col("^sdgp", TRUE)
       # The share of variance the GP carries needs a residual SD on the same
       # scale as the GP: a Gaussian response, or one Gaussian on the log scale.
-      sigma_draws <- if (fam_name %in% c("gaussian", "lognormal"))
+      # Only with an identity link: under gaussian(link = "log") the GP is on
+      # the log scale and sigma in the response's units, and their ratio
+      # called a GP that explained 99% of the variance "no signal".
+      sigma_draws <- if (fam_name %in% c("gaussian", "lognormal") &&
+                         .bayes_identity_link(family))
         one_col("sigma", FALSE) else NULL
       # In the response's units.  The share of variance is a ratio of the
       # two and does not change; $info$gp_adequacy$sdgp does.

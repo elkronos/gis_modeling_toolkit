@@ -226,6 +226,11 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
     stop("fold_separation(): `sac` must be a plain number in the units of the ",
          "CRS the distances are measured in (metres for lon/lat input); got ",
          format(sac), ".", call. = FALSE)
+  # An estimate_sac_range() result is NA where it found no range.
+  if (!is.null(sac) && (length(sac) != 1L || !(is.numeric(sac) || is.na(sac)) ||
+                        isTRUE(sac <= 0)))
+    stop("fold_separation(): `sac` must be a single positive number (or an ",
+         "estimate_sac_range() result).", call. = FALSE)
   sac_obj <- if (!is.null(sac)) sac else params$sac_range
   sac_val <- if (!is.null(sac_obj)) suppressWarnings(as.numeric(sac_obj)[1L]) else NA_real_
   if (!length(sac_val) || !is.finite(sac_val) || sac_val <= 0) sac_val <- NA_real_
@@ -263,7 +268,7 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
   pts <- if (is.null(rng_crs)) ensure_projected(pts) else
     .transform_or_stamp(pts, rng_crs, what = "data_sf", caller = "fold_separation")
   pts <- sf::st_zm(pts, drop = TRUE, what = "ZM")
-  crs_lbl <- .fold_crs_label(pts)
+  crs_lbl <- .fold_crs_key(pts)
 
   # A distance is only meaningful between points that have a location, read
   # again after the move.
@@ -327,7 +332,7 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
         "%s, so the two are not compared."),
         matched_name,
         as.integer(params$n_prediction_points %||% length(params$target_distances)),
-        crs_chr(params$crs), crs_chr(crs_lbl))
+        crs_chr(.fold_crs_text(params$crs)), crs_chr(.fold_crs_text(crs_lbl)))
       .log_info(paste0("fold_separation(): %s Pass `prediction_points` to ",
                        "have the target measured here."), target_note)
     }
@@ -340,16 +345,27 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
   fold_blocks <- params$fold_blocks
   d_cv <- vector("list", length(splits)); d_tg <- vector("list", length(splits))
 
+  # On the coordinates: `pts` and `pred` are points in one planar CRS here,
+  # and an sf nearest-feature search with its distance took about 15 ms for
+  # each fold, a minute or more over the folds of a leave-one-out design.
+  xy_all  <- sf::st_coordinates(pts)[, 1:2, drop = FALSE]
+  xy_pred <- if (!is.null(pred)) sf::st_coordinates(pred)[, 1:2, drop = FALSE]
+  nn_dist <- function(q, d) {
+    if (nrow(q) == 1L)
+      return(sqrt(min((d[, 1L] - q[1L])^2 + (d[, 2L] - q[2L])^2)))
+    .nn_xy(q, d)$dist
+  }
+
   rows <- lapply(seq_along(splits), function(j) {
     s  <- splits[[j]]
     te <- idx[[j]]$te; tr <- idx[[j]]$tr
-    d <- if (length(te) && length(tr)) .nn_dist_to(pts[te, ], pts[tr, ]) else numeric(0)
+    d <- if (length(te) && length(tr)) nn_dist(xy_all[te, , drop = FALSE], xy_all[tr, , drop = FALSE]) else numeric(0)
     d <- d[is.finite(d)]
     d_cv[[j]] <<- d
     # What the fold's own model would face at the prediction points.
     tg <- if (is.null(d_all) || !length(tr)) numeric(0)
           else if (per_fold_target) {
-            v <- .nn_dist_to(pred, pts[tr, ]); v[is.finite(v)]
+            v <- nn_dist(xy_pred, xy_all[tr, , drop = FALSE]); v[is.finite(v)]
           } else d_all
     if (per_fold_target) d_tg[[j]] <<- tg
     data.frame(
@@ -624,7 +640,7 @@ print.fold_separation <- function(x, ...) {
   cat(sprintf("Fold separation: %s, %d fold(s), %d held-out point(s)%s\n",
               attr(x, "method") %||% "supplied splits", nrow(x),
               sum(x$n_test, na.rm = TRUE),
-              if (is.na(crs)) "" else sprintf(" (%s)", crs)))
+              if (is.na(crs)) "" else sprintf(" (%s)", .fold_crs_text(crs))))
   # The unit of the CRS, not its identifier: "in EPSG:32617 units" named no
   # unit.  The CRS itself is on the line above.
   if (is.finite(sac)) {
@@ -632,7 +648,7 @@ print.fold_separation <- function(x, ...) {
     cat(sprintf("  autocorrelation range: %s%s\n", format(sac, digits = 4),
                 if (is.na(crs)) ""
                 else if (!is.na(unit)) sprintf(" (in %s, like the distances)", unit)
-                else sprintf(" (in the units of %s, like the distances)", crs)))
+                else sprintf(" (in the units of %s, like the distances)", .fold_crs_text(crs))))
   }
   if (is.list(tg))
     cat(sprintf("  prediction target: %d point(s)%s, measured to %s\n",

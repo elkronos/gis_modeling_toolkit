@@ -552,7 +552,7 @@ get_voronoi_seeds <- function(boundary = NULL,
         stop("get_voronoi_seeds(): random seeds require 'boundary'.", call. = FALSE)
       boundary <- located(boundary)
       b <- boundary_union(boundary)
-      pts <- .robust_st_sample(b, n, "get_voronoi_seeds", nothing,
+      pts <- .robust_st_sample(b, floor(n), "get_voronoi_seeds", nothing,
                                 remedy = .sample_remedy("random"))
       pts_sfc <- sf::st_sfc(pts, crs = sf::st_crs(boundary))
       sf::st_sf(seed_id = seq_along(pts_sfc), method = "random",
@@ -627,7 +627,7 @@ get_voronoi_seeds <- function(boundary = NULL,
       n_uniq <- .n_locations(xy)
       k_max  <- min(n_uniq, nrow(xy) - 1L)
       k_use  <- max(1L, min(as.integer(n), k_max))
-      if (k_use < n) {
+      if (max(1L, k_max) < n) {
         # The request as given, not as.integer(n) (see voronoi_seeds_kmeans()).
         .warn_and_log("get_voronoi_seeds(kmeans): requested %s seeds but the sampling cloud supports at most %d (%d unique position(s) among %d point(s)); clamping.",
                   format(n, scientific = FALSE), k_use, n_uniq, nrow(xy))
@@ -1568,7 +1568,7 @@ voronoi_seeds_kmeans <- function(points_sf, k, set_seed = 456, nstart = NULL,
   n_uniq <- .n_locations(coords)
   k_max  <- min(n_uniq, n - 1L)
   k_use  <- max(1L, min(as.integer(k), k_max))
-  if (k_use < k) {
+  if (max(1L, k_max) < k) {
     # The request as given: as.integer() read k = 9.5 as "requested 9 seeds",
     # a request equal to the bound it was clamped to.
     .warn_and_log("voronoi_seeds_kmeans(): requested %s seeds but the points support at most %d (%d unique position(s) among %d point(s)); clamping.",
@@ -1699,6 +1699,7 @@ voronoi_seeds_random <- function(boundary, k, set_seed = NULL) {
   # GEOS stopped on it, and s2 sampled other rings of a mixed one in silence.
   boundary <- .xy_if_mixed_or_m(boundary)
 
+  k <- floor(k)
   cleanup <- .with_seed(set_seed)
   on.exit(cleanup(), add = TRUE)
   # On the sphere for lon/lat, as in get_voronoi_seeds(): with s2 off sf
@@ -2110,7 +2111,7 @@ voronoi_seeds_random <- function(boundary, k, set_seed = NULL) {
 #' @keywords internal
 #' @noRd
 .kmeans_cloud_size <- function(n) {
-  max(2000, 50 * as.numeric(n))
+  max(2000, 50 * floor(as.numeric(n)))
 }
 
 

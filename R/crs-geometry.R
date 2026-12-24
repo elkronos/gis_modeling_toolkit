@@ -362,34 +362,44 @@
     # ensure_projected() on a box across 180 listed as a POLYGON beside a
     # MULTIPOLYGON.
     lons  <- .vertex_coords(sf::st_geometry(x_ll))[, 1L]
-    lons  <- sort(lons[is.finite(lons)])
+    lons  <- lons[is.finite(lons)]
     wrapped <- FALSE
     if (length(lons) > 1L) {
-      gaps     <- diff(lons)
-      max_gap  <- max(gaps)
+      # The gaps are read on the circle, so longitudes written from -180 to
+      # 180 and from 0 to 360 give the same ones.
+      lons    <- sort(unique(lons %% 360))
+      gaps    <- c(diff(lons), lons[1L] + 360 - lons[length(lons)])
+      max_gap <- max(gaps)
       # True span once the wrap is undone.  Treat it as wrapped only when
       # that span is comfortably smaller than a hemisphere, so genuinely
       # global coverage (many small gaps) still falls through.
       true_span <- 360 - max_gap
-      wrapped   <- is.finite(max_gap) && true_span <= 180
+      wrapped   <- true_span <= 180
     }
 
     if (wrapped) {
-      # Re-express longitudes on [0, 360) and recurse on the shifted layer, so
-      # the zone/equal-area logic below sees a contiguous extent.  The CRS it
-      # picks is expressed with an explicit +lon_0/+pm, so transforming the
-      # ORIGINAL (unshifted) coordinates into it is correct: PROJ wraps
-      # longitudes itself.
-      lon_shift <- lons[lons < 0] + 360
-      lon_all   <- c(lons[lons >= 0], lon_shift)
-      lon_ctr   <- mean(range(lon_all))
-      lon_ctr   <- ((lon_ctr + 180) %% 360) - 180   # back onto [-180, 180)
+      # The data start where the empty stretch ends, on its east side, and
+      # run for the true span; the projection is centred half way along.  The
+      # centre was the middle of the longitudes with 360 added to the
+      # negative ones, which is right only when the box was cut at 180:
+      # stations in Britain written from 352 to 360 and from 0 to 2 have no
+      # negative longitude, so the projection was centred on 180, near their
+      # antipode, and distances came out 0.8 to 1.3 times the true ones.
+      # The CRS is centred with an explicit +lon_0, so transforming the
+      # coordinates as given into it is correct: PROJ wraps longitudes
+      # itself.
+      lon_from <- lons[which.max(gaps) %% length(lons) + 1L]
+      lon_ctr  <- ((lon_from + true_span / 2 + 180) %% 360) - 180
+      over_180 <- (180 - lon_from) %% 360 <= true_span
       .log_warn(
         paste0(".pick_local_projected_crs(): the bounding box spans %.1f deg of ",
-               "longitude, but the coordinates straddle the antimeridian: the ",
+               "longitude, but the coordinates %s: the ",
                "true extent is %.1f deg. Using an equal-area projection centred ",
                "on lon_0=%.1f. (EPSG:3857 would have split the layer in two.)"),
-        span_lon, 360 - max(diff(lons)), lon_ctr
+        span_lon,
+        if (over_180) "straddle the antimeridian" else
+          "are written from 0 to 360 on both sides of longitude 0",
+        true_span, lon_ctr
       )
       wrap_crs <- sf::st_crs(sprintf(
         "+proj=laea +lat_0=%f +lon_0=%f +datum=WGS84 +units=m +no_defs",
@@ -2998,12 +3008,14 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #' \code{.lon_span()}: the span of the first coordinate of each geometry,
 #' over its finite values (0 for an empty one).  \code{.unwrap_lon()}: a
 #' geometry with the first coordinates below 0 read from 180 to 360.
+#' \code{.rewrap_lon()}: one with those above 180 read from -180 to 0.
 #' \code{.wrap_lon()}: a point brought back into -180 to 180.
 #' \code{.across_180()}: the geometries of a lon/lat layer, or of a layer
 #' without a CRS read as degrees, that span more than 180 degrees of
 #' longitude written as given and no more than 180 with their longitudes
 #' read from 0 to 360, such as a polygon written across longitude 180 from
-#' 179.5 to -179.5; with those geometries read so.  A geometry wider than
+#' 179.5 to -179.5, or read from -180 to 180, such as one written across
+#' longitude 0 from 359 to 1; with those geometries read so.  A geometry wider than
 #' 180 degrees in both readings (one around a pole) is not among them.
 #'
 #' @param g An sfc.
@@ -3013,7 +3025,7 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #' @return \code{.lon_span()}: a numeric vector, one element per geometry.
 #'   \code{.across_180()}: a list with \code{rows}, the positions of those
 #'   geometries in \code{g}, and \code{unwrapped}, an sfc without a CRS
-#'   holding them with the longitudes read from 0 to 360.
+#'   holding them in the reading that is narrow.
 #' @keywords internal
 #' @noRd
 .lon_span <- function(g) {
@@ -3034,6 +3046,13 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   s
 }
 
+.rewrap_lon <- function(s) {
+  if (is.list(s)) return(structure(lapply(unclass(s), .rewrap_lon), class = class(s)))
+  if (is.matrix(s)) { s[, 1L] <- ifelse(s[, 1L] > 180, s[, 1L] - 360, s[, 1L]); return(s) }
+  if (length(s) && isTRUE(s[1L] > 180)) s[1L] <- s[1L] - 360
+  s
+}
+
 .wrap_lon <- function(p) {
   if (isTRUE(p[1L] > 180)) p[1L] <- p[1L] - 360
   p
@@ -3049,6 +3068,10 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   if (!length(wide)) return(none)
   if (!crs_given && !isTRUE(assume_ll())) return(none)
   un <- lapply(unclass(g[wide]), .unwrap_lon)
+  # One written from 0 to 360 across longitude 0 (from 359 to 1) is narrow
+  # with the longitudes above 180 read below 0 instead.
+  still <- which(.lon_span(un) > 180)
+  un[still] <- lapply(unclass(g[wide[still]]), .rewrap_lon)
   ok <- .lon_span(un) <= 180
   if (!any(ok)) return(none)
   list(rows = wide[ok], unwrapped = sf::st_sfc(un[ok]))
@@ -3136,7 +3159,15 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   }
   redo <- wide[!on_own(pos[wide], g[wide]) %in% TRUE]
   if (!length(redo)) return(none)
-  alt <- sf::st_point_on_surface(sf::st_sfc(lapply(unclass(g[redo]), .unwrap_lon)))
+  # From 0 to 360, or, for a row that is no narrower so (one written from
+  # 359 to 1 across longitude 0), from -180 to 180.
+  un    <- lapply(unclass(g[redo]), .unwrap_lon)
+  still <- which(.lon_span(un) > 180)
+  un[still] <- lapply(unclass(g[redo[still]]), function(s) {
+    r <- .rewrap_lon(s)
+    if (.lon_span(list(r)) <= 180) r else .unwrap_lon(s)
+  })
+  alt <- sf::st_point_on_surface(sf::st_sfc(un))
   alt <- sf::st_sfc(lapply(unclass(alt), .wrap_lon), crs = sf::st_crs(g))
   took <- on_own(alt, g[redo]) %in% TRUE
   if (any(took)) pos[redo[took]] <- alt[took]
@@ -3242,7 +3273,8 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #' way round the globe, so its point is tested on the polygon read on the
 #' sphere with s2; when it does not lie on it, the point is taken again
 #' with the longitudes below 0 read from 180 to 360, and brought back into
-#' -180 to 180. A polygon whose point lies on it neither way, or that s2
+#' -180 to 180. One written across longitude 0 from 359 to 1 is read with
+#' the longitudes above 180 below 0 instead, here and below. A polygon whose point lies on it neither way, or that s2
 #' cannot read, keeps GEOS's point, and a warning of class
 #' `spatialkit_surface_point_off` gives its rows of `x` (`rows`). When `x`
 #' has no CRS and the lon/lat test of [ensure_projected()] takes its
@@ -3623,12 +3655,75 @@ coerce_to_points <- function(
     res  <- rep(list(sf::st_point()), length(idx_ls))
     full <- which(!sf::st_is_empty(g[idx_ls]) & !.unlocated_features(g[idx_ls]))
     if (!length(full)) return(res)
-    g_ls_sf   <- sf::st_sf(geometry = g[idx_ls[full]])
-    g_ls_proj <- if (tmp_project) projected_lines(g_ls_sf, idx_ls[full]) else g_ls_sf
-    midps     <- .planar_line_midpoints(sf::st_geometry(g_ls_proj))
-    midps     <- .back_to_input_crs(midps, g_ls_proj, crs)
-    .check_midpoint_alignment(midps, full)
-    res[full] <- as.list(midps)
+    res[full] <- line_points(g[idx_ls[full]], idx_ls[full], function(proj) {
+      midps <- .planar_line_midpoints(sf::st_geometry(proj))
+      midps <- .back_to_input_crs(midps, proj, crs)
+      .check_midpoint_alignment(midps, seq_len(nrow(proj)))
+      as.list(midps)
+    })
+    res
+  }
+
+  # The points `reduce` takes of the lines `lines` (rows `rows` of `x`) in
+  # their temporary projection.  A layer that covers the globe has no local
+  # projection and gets EPSG:3857, which is cut at longitude 180: a line
+  # written from 179.5 to -179.5 ran the other way round the globe there, and
+  # its midpoint came out at longitude 0, without a word.  Such a row
+  # (.across_180()) is projected on its own, and so about its own middle.
+  line_points <- function(lines, rows, reduce) {
+    sfd  <- sf::st_sf(geometry = lines)
+    proj <- if (tmp_project) projected_lines(sfd, rows) else sfd
+    pts  <- reduce(proj)
+    if (tmp_project && is.null(attr(proj, "crs_choice")))
+      for (i in .across_180(lines, assume_ll)$rows)
+        pts[i] <- reduce(projected_lines(sfd[i, ], rows[i]))
+    pts
+  }
+
+  # The midpoint of the longest part of each MULTILINESTRING of `proj`, a
+  # list of POINTs; an EMPTY POINT for one with no part that has a midpoint.
+  #
+  # st_cast() turns an EMPTY MULTILINESTRING into ONE empty LINESTRING, not
+  # zero parts, and a MULTILINESTRING can also carry an empty part beside
+  # real ones.  Either would reach st_line_sample(), which segfaults on an
+  # empty line in sf 1.0.x and took the R session with it (the usual source:
+  # a null geometry in a line layer, which GeoPackage and st_read()'s
+  # promote_to_multi return as MULTILINESTRING EMPTY).  So the parts are read
+  # off the structure, and those without a vertex are left out.  All parts of
+  # the layer are measured, sampled and moved back in one call each: a call
+  # per feature took 20 ms or more, minutes on a layer of 10,000 roads.
+  longest_part_midpoints <- function(proj) {
+    geom  <- sf::st_geometry(proj)
+    res   <- rep(list(sf::st_point()), length(geom))
+    mats  <- lapply(unclass(geom), function(s)
+      Filter(function(m) is.matrix(m) && nrow(m) > 0L, unclass(s)))
+    of    <- rep(seq_along(mats), lengths(mats))
+    if (!length(of)) return(res)
+    parts <- sf::st_sfc(lapply(unlist(mats, recursive = FALSE), sf::st_linestring),
+                        crs = sf::st_crs(proj))
+    lens  <- .planar_line_lengths(parts)
+    # Parts of equal greatest length are all sampled, and the midpoint lowest
+    # in x, then in y, is kept: which.max() alone took the first in the
+    # feature's part order, so the same geometry with its parts listed the
+    # other way round got another point.  Lengths within .TIE_TOL of the
+    # greatest are equal: congruent parts differ in their last bits after a
+    # shift of the origin.  So do midpoints of one x reached from other
+    # coordinates, and x values within .TIE_TOL of the diagonal of the
+    # midpoints' box are one column (.near_columns()), so y decides between
+    # them.
+    keep  <- which(lens >= stats::ave(lens, of, FUN = max) * (1 - .TIE_TOL))
+    mp    <- .back_to_input_crs(.planar_line_midpoints(parts[keep]), proj, crs)
+    .check_midpoint_alignment(mp, keep)
+    for (k in split(seq_along(keep), of[keep])) {
+      if (length(k) > 1L) {
+        # The column of x, then y, then Z or M where the parts carry them,
+        # then x.
+        xy <- unname(as.data.frame(sf::st_coordinates(mp[k])))
+        k  <- k[do.call(order, c(list(.near_columns(xy[[1L]], xy[[2L]])),
+                                 xy[-1L], xy[1L]))[1L]]
+      }
+      res[[of[keep[k]]]] <- mp[[k]]
+    }
     res
   }
 
@@ -3643,8 +3738,7 @@ coerce_to_points <- function(
 
     if (length(idx_ls)) {
       if (is_ll && !tmp_project) {
-        ctr <- suppressWarnings(sf::st_centroid(g[idx_ls]))
-        out[idx_ls] <- as.list(ctr)
+        out[idx_ls] <- as.list(centroids_of(g[idx_ls], idx_ls))
       } else {
         out[idx_ls] <- .line_midpoints(idx_ls)
       }
@@ -3670,9 +3764,7 @@ coerce_to_points <- function(
   # --- MULTIPOINT: centroid of sub-points ---
   idx_mpt <- which(gtypes == "MULTIPOINT")
   if (length(idx_mpt)) {
-    for (i in idx_mpt) {
-      out[[i]] <- suppressWarnings(sf::st_centroid(g[i]))[[1L]]
-    }
+    out[idx_mpt] <- as.list(suppressWarnings(sf::st_centroid(g[idx_mpt])))
     # Where GEOS takes the centroid on the plane in degrees, a MULTIPOINT
     # written across longitude 180 is read as centroids_of() reads such a
     # row: its two points at 179.5 and -179.5 got a centroid at longitude
@@ -3700,8 +3792,7 @@ coerce_to_points <- function(
   idx_ls <- which(gtypes == "LINESTRING")
   if (length(idx_ls)) {
     if (is_ll && !tmp_project) {
-      ctr <- suppressWarnings(sf::st_centroid(g[idx_ls]))
-      out[idx_ls] <- as.list(ctr)
+      out[idx_ls] <- as.list(centroids_of(g[idx_ls], idx_ls))
     } else {
       out[idx_ls] <- .line_midpoints(idx_ls)
     }
@@ -3711,63 +3802,18 @@ coerce_to_points <- function(
   idx_mls <- which(gtypes == "MULTILINESTRING")
   if (length(idx_mls)) {
     if (is_ll && !tmp_project) {
-      ctr <- suppressWarnings(sf::st_centroid(g[idx_mls]))
-      out[idx_mls] <- as.list(ctr)
+      out[idx_mls] <- as.list(centroids_of(g[idx_mls], idx_mls))
     } else {
       # Empty parts are stripped before anything else sees them (see
       # .drop_empty_parts()): how st_transform() and st_cast() treat an empty
       # part varies across sf, GDAL and GEOS versions -- on macOS builds a
       # feature holding one came back EMPTY as a whole, losing its real part.
       g_mls     <- .drop_empty_parts(g[idx_mls])
-      g_mls_sf  <- sf::st_sf(geometry = g_mls)
       # A located row the projection cannot place is refused, as for a
       # LINESTRING; it came back as an empty point.  A row without a
       # location comes back empty from the projection and gets an empty
-      # point below.
-      g_mls_proj <- if (tmp_project) projected_lines(g_mls_sf, idx_mls) else g_mls_sf
-      proj_geom  <- sf::st_geometry(g_mls_proj)
-      proj_crs   <- sf::st_crs(g_mls_proj)
-      for (j in seq_along(idx_mls)) {
-        # st_cast() turns an EMPTY MULTILINESTRING into ONE empty LINESTRING,
-        # not zero parts, and a MULTILINESTRING can also carry an empty part
-        # beside real ones.  Either reached st_line_sample() below, which
-        # segfaults on an empty line in sf 1.0.x and took the R session with
-        # it (the usual source: a null geometry in a line layer, which
-        # GeoPackage and st_read()'s promote_to_multi return as
-        # MULTILINESTRING EMPTY).  Sample only parts that have a midpoint; a
-        # feature with none gets an EMPTY POINT, as an empty LINESTRING does.
-        # The parts are read off the structure rather than st_cast(), for the
-        # same reason as above.
-        mats  <- Filter(function(m) is.matrix(m) && nrow(m) > 0L,
-                        unclass(proj_geom[[j]]))
-        if (length(mats) == 0L) {
-          out[[idx_mls[j]]] <- sf::st_point()
-        } else {
-          parts <- sf::st_sfc(lapply(mats, sf::st_linestring), crs = proj_crs)
-          lens <- .planar_line_lengths(parts)
-          k    <- if (length(lens)) which.max(lens) else 1L
-          # Parts of equal greatest length are all sampled, and the midpoint
-          # lowest in x, then in y, is kept: which.max() alone took the first
-          # in the feature's part order, so the same geometry with its parts
-          # listed the other way round got another point.  Lengths within
-          # .TIE_TOL of the greatest are equal: congruent parts differ in
-          # their last bits after a shift of the origin.  So do midpoints of
-          # one x reached from other coordinates, and x values within
-          # .TIE_TOL of the diagonal of the midpoints' box are one column
-          # (.near_columns()), so y decides between them.
-          k    <- if (length(k)) which(lens >= lens[k] * (1 - .TIE_TOL)) else k
-          mp   <- .planar_line_midpoints(parts[k])
-          mp   <- .back_to_input_crs(mp, g_mls_proj, crs)
-          if (length(mp) > 1L) {
-            # The column of x, then y, then Z or M where the parts carry
-            # them, then x.
-            xy <- unname(as.data.frame(sf::st_coordinates(mp)))
-            mp <- mp[do.call(order, c(list(.near_columns(xy[[1L]], xy[[2L]])),
-                                      xy[-1L], xy[1L]))[1L]]
-          }
-          out[[idx_mls[j]]] <- mp[[1]]
-        }
-      }
+      # point.
+      out[idx_mls] <- line_points(g_mls, idx_mls, longest_part_midpoints)
     }
   }
 

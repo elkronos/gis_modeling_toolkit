@@ -63,7 +63,8 @@ other.}
 
 \item{largest}{Logical; when \code{features_sf} is itself polygonal, keep
 the polygon with the largest overlap. Default TRUE. Ignored for point and
-line features. A feature that only touches the polygon layer (shares an
+line features, and, with a warning, for a layer that holds polygons
+beside points or lines. A feature that only touches the polygon layer (shares an
 edge or a corner with it, with no overlap area) has no largest overlap
 and is unassigned, in any CRS; with \code{largest = FALSE} the default
 \code{st_intersects} counts touching, so such a feature is assigned.

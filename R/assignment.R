@@ -238,7 +238,8 @@
 #'   other.
 #' @param largest Logical; when \code{features_sf} is itself polygonal, keep
 #'   the polygon with the largest overlap. Default TRUE. Ignored for point and
-#'   line features. A feature that only touches the polygon layer (shares an
+#'   line features, and, with a warning, for a layer that holds polygons
+#'   beside points or lines. A feature that only touches the polygon layer (shares an
 #'   edge or a corner with it, with no overlap area) has no largest overlap
 #'   and is unassigned, in any CRS; with \code{largest = FALSE} the default
 #'   \code{st_intersects} counts touching, so such a feature is assigned.
@@ -581,9 +582,27 @@ assign_features_to_polygons <- function(
 
   f$`..pre_join_row_id` <- seq_len(nrow(f))
 
-  f_gtypes <- unique(as.character(sf::st_geometry_type(f, by_geometry = TRUE)))
-  use_largest <- isTRUE(largest) &&
-    all(f_gtypes %in% c("POLYGON", "MULTIPOLYGON"))
+  # An empty row takes no part in the choice of the rule, whatever its type:
+  # a GEOMETRYCOLLECTION EMPTY, as an overlay returns, put every polygon of
+  # the layer through `predicate` and `tie_break` without a word.  The join's
+  # copy holds it as an empty polygon.
+  f_poly  <- sf::st_geometry_type(f, by_geometry = TRUE) %in% c("POLYGON", "MULTIPOLYGON")
+  f_empty <- sf::st_is_empty(f)
+  use_largest <- isTRUE(largest) && any(f_poly) && all(f_poly | f_empty)
+  # One point or line beside them takes every polygon off its largest
+  # overlap, so say so.
+  if (isTRUE(largest) && any(f_poly) && !use_largest)
+    .warn_and_log(paste0("assign_features_to_polygons(): %d of %d feature(s) are not ",
+                         "polygons, so `largest` does not apply and every feature, the ",
+                         "polygons too, is assigned by `predicate` and `tie_break`. ",
+                         "Assign the polygons apart from the rest to give each its ",
+                         "largest overlap."),
+                  sum(!f_poly & !f_empty), nrow(f))
+  if (use_largest && !all(f_poly)) {
+    g <- sf::st_geometry(f)
+    g[!f_poly] <- sf::st_sfc(sf::st_polygon(), crs = sf::st_crs(g))
+    f <- sf::st_set_geometry(f, g)
+  }
 
   # In longitude and latitude the overlaps and the areas the join compares
   # are measured on the sphere with s2, whatever sf::sf_use_s2() says, as the
@@ -1989,12 +2008,13 @@ assign_features_to_polygons <- function(
   rbar <- stats::setNames(rep(NA_real_, length(ids)), as.character(ids))
   dfr  <- rbar
   if (is.null(cor_fn)) return(list(rbar = rbar, df_ratio = dfr))
-  for (id in ids) {
-    idx <- which(cell_id == id)
+  at_row <- split(seq_along(cell_id), factor(match(cell_id, ids), levels = seq_along(ids)))
+  for (j in seq_along(ids)) {
+    idx <- at_row[[j]]
     st  <- .cor_stats_from_coords(coords[idx, , drop = FALSE], cor_fn,
                                   max_n = max_n, seed = seed)
-    rbar[[as.character(id)]] <- st[["rbar"]]
-    dfr[[as.character(id)]]  <- st[["df_ratio"]]
+    rbar[[j]] <- st[["rbar"]]
+    dfr[[j]]  <- st[["df_ratio"]]
   }
   list(rbar = rbar, df_ratio = dfr)
 }
@@ -3272,6 +3292,19 @@ summarize_by_cell <- function(assigned_points_sf,
   }
   id_col <- id_found[[1]]
   .msg(sprintf("summarize_by_cell(): using id_col = '%s'", id_col))
+  # The summary keeps the ID column beside its own, so an ID column of the
+  # same name was replaced by the result's ("cell_weight") or returned twice
+  # ("n"); a variable of that name stopped in dplyr's words.
+  if (id_col %in% c("n", "cell_weight", "deff_applied", "deff_method",
+                    "cell_area", "n_per_area"))
+    stop(sprintf(paste0("summarize_by_cell(): the ID column '%s' has the name of a ",
+                        "column of the summary. Rename it in `assigned_points_sf` ",
+                        "(and in `cells_sf`)."), id_col), call. = FALSE)
+  if (id_col %in% c(response_var, predictor_vars))
+    stop(sprintf(paste0("summarize_by_cell(): '%s' is the ID column of the cells, so it ",
+                        "cannot also be summarised as `%s`."), id_col,
+                 if (id_col %in% response_var) "response_var" else "predictor_vars"),
+         call. = FALSE)
 
   # --- validate agg_funs ---
   # A bare function (`agg_funs = median`) or a vector of function names
@@ -3305,8 +3338,18 @@ summarize_by_cell <- function(assigned_points_sf,
     agg_funs <- list(mean = function(x) mean(x, na.rm = TRUE))
   }
   if (is.null(names(agg_funs)) || any(!nzchar(names(agg_funs)))) {
-    names(agg_funs) <- paste0("agg", seq_along(agg_funs))
+    nms <- names(agg_funs) %||% character(length(agg_funs))
+    bare <- is.na(nms) | !nzchar(nms)
+    nms[bare] <- paste0("agg", seq_along(agg_funs))[bare]
+    names(agg_funs) <- nms
   }
+  # The functions are looked up by name below, so of two with one name only
+  # the first was used, and nothing said so.
+  if (anyDuplicated(names(agg_funs)))
+    stop(sprintf(paste0("summarize_by_cell(): `agg_funs` holds more than one function ",
+                        "named %s. Give each its own name: it names the columns."),
+                 paste(sprintf("'%s'", unique(names(agg_funs)[duplicated(names(agg_funs))])),
+                       collapse = ", ")), call. = FALSE)
 
   # --- validate / resolve design effect ---
   use_kish <- identical(deff, "kish")
@@ -3627,7 +3670,7 @@ summarize_by_cell <- function(assigned_points_sf,
 
   # --- build combined function list for across() ---
   # Each prefix (resp_, pred_) gets user agg_funs + sd + se, with names
-  # constructed so that .names = "{.fn}{.col}" produces the correct columns.
+  # constructed so that .names = "..out_{.fn}{.col}" produces the correct columns.
   # e.g. fn name "resp_mean_" + col "temp" -> "resp_mean_temp"
   #      fn name "..sd_resp_" + col "temp" -> "..sd_resp_temp"
   .build_funs <- function(prefix, rho = NULL, rbar = NULL, vgm = NULL) {
@@ -3700,7 +3743,7 @@ summarize_by_cell <- function(assigned_points_sf,
           # when the column has NAs in this cell it is recomputed on those rows
           # alone; the precomputed all-rows value is reused when there are
           # none (the ordinary case, and the same number either way).
-          if (all(ok)) {
+          if (all(ok) && !is.na(dplyr::cur_group()[[.id]])) {
             g  <- as.character(dplyr::cur_group()[[.id]])
             rb <- if (g %in% names(.rbar)) .rbar[[g]] else NA_real_
             dr <- if (!is.null(.dfr) && g %in% names(.dfr)) .dfr[[g]] else NA_real_
@@ -4130,9 +4173,9 @@ summarize_by_cell <- function(assigned_points_sf,
       dplyr::summarise(
         ..n_rows = dplyr::n(),
         dplyr::across(dplyr::all_of(resp_num), .build_funs("resp_", rho = resp_rho, rbar = vgm_rbar, vgm = vgm_bits),
-                      .names = "{.fn}{.col}"),
+                      .names = "..out_{.fn}{.col}"),
         dplyr::across(dplyr::all_of(pred_num), .build_funs("pred_", rho = pred_rho, rbar = vgm_rbar, vgm = vgm_bits),
-                      .names = "{.fn}{.col}"),
+                      .names = "..out_{.fn}{.col}"),
         .groups = "drop"
       )
   } else if (has_resp) {
@@ -4140,7 +4183,7 @@ summarize_by_cell <- function(assigned_points_sf,
       dplyr::summarise(
         ..n_rows = dplyr::n(),
         dplyr::across(dplyr::all_of(resp_num), .build_funs("resp_", rho = resp_rho, rbar = vgm_rbar, vgm = vgm_bits),
-                      .names = "{.fn}{.col}"),
+                      .names = "..out_{.fn}{.col}"),
         .groups = "drop"
       )
   } else if (has_pred) {
@@ -4148,7 +4191,7 @@ summarize_by_cell <- function(assigned_points_sf,
       dplyr::summarise(
         ..n_rows = dplyr::n(),
         dplyr::across(dplyr::all_of(pred_num), .build_funs("pred_", rho = pred_rho, rbar = vgm_rbar, vgm = vgm_bits),
-                      .names = "{.fn}{.col}"),
+                      .names = "..out_{.fn}{.col}"),
         .groups = "drop"
       )
   } else {
@@ -4162,6 +4205,7 @@ summarize_by_cell <- function(assigned_points_sf,
   # equal to n, sd and se NA), with no message.  Build it under a reserved
   # name and rename once nothing can shadow it.
   names(out)[names(out) == "..n_rows"] <- "n"
+  names(out) <- sub("^\\.\\.out_", "", names(out))
 
   # --- a standard deviation beyond the largest double ---
   # .cell_sd() gives Inf only where the spread inside the cell is of order
@@ -4260,8 +4304,10 @@ summarize_by_cell <- function(assigned_points_sf,
     # design effect of the PRIMARY variable at its own non-missing count, which
     # is also what cell_weight is built from.
     # Same rule as the closures: rbar over the primary column's observed rows.
+    at_row <- split(seq_len(nrow(df)), factor(match(df[[id_col]], out[[id_col]]), levels = seq_len(nrow(out))))
     rb <- vapply(seq_len(nrow(out)), function(i) {
       cell <- out[[id_col]][i]
+      all_rows <- at_row[[i]]
       # `primary_col` is NULL when neither response_var nor predictor_vars was
       # supplied (see its definition above), and df[[NULL]] aborts with
       # "attempt to select less than one element in get1index" -- nowhere near
@@ -4270,10 +4316,10 @@ summarize_by_cell <- function(assigned_points_sf,
       # with no value column there is nothing to filter on and every point in
       # the cell counts.
       rows <- if (is.null(primary_col))
-        which(df[[id_col]] == cell)
+        all_rows
       else
-        which(df[[id_col]] == cell & !is.na(df[[primary_col]]))
-      if (length(rows) == n_valid_primary[i] && length(rows) == sum(df[[id_col]] == cell, na.rm = TRUE)) {
+        all_rows[!is.na(df[[primary_col]][all_rows])]
+      if (!is.na(cell) && length(rows) == length(all_rows)) {
         v <- vgm_rbar[as.character(cell)]
         if (is.finite(v)) unname(v) else 0
       } else {

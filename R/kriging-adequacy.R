@@ -386,6 +386,7 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
       response_var), call. = FALSE)
   if (!is.numeric(nmax) || length(nmax) != 1L || !is.finite(nmax) || nmax < 1)
     stop("kriging_adequacy(): `nmax` must be a single positive number.", call. = FALSE)
+  nmax <- min(nmax, .Machine$integer.max)  # as for `max_neighbours` below
 
   # --- the ID column, as summarize_by_cell() finds it ---
   # The same candidates in the same order: on the points the columns
@@ -407,6 +408,13 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
          "Looked for: ", paste(cells_candidates, collapse = ", "), ".",
          call. = FALSE)
   id_cells <- id_cells[[1L]]
+  # The result keeps the ID column beside its own; one of the same name
+  # replaced the IDs without a word.
+  if (id_cells %in% .kriging_result_cols)
+    stop(sprintf(paste0("kriging_adequacy(): the ID column of `cells_sf`, '%s', has the ",
+                        "name of a column of the result, which would replace the IDs. ",
+                        "Rename it in `cells_sf` and `assigned_points_sf`."), id_cells),
+         call. = FALSE)
   # A cell with no ID (NA, or a double NaN, which is no ID either) has no
   # point counted in it; a layer of such cells has no cell any point could
   # be counted in.  Its counts were tabulated over the cells' IDs, which hold
@@ -447,6 +455,9 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
   if (!is.numeric(max_neighbours) || length(max_neighbours) != 1L ||
       !is.finite(max_neighbours) || max_neighbours < 1)
     stop("kriging_adequacy(): `max_neighbours` must be a single positive number.", call. = FALSE)
+  # Counts of locations: one above the integer range, such as 1e10 for "no
+  # limit", means every location, and became NA in as.integer() below.
+  max_neighbours <- min(max_neighbours, .Machine$integer.max)
   if (!is.numeric(max_box_ratio) || length(max_box_ratio) != 1L ||
       is.na(max_box_ratio) || max_box_ratio < 1)
     stop("kriging_adequacy(): `max_box_ratio` must be a single number of at least 1.",
@@ -1101,6 +1112,7 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
             range_identified = range_identified,
             rejected_reason = rejected_reason,
             cv = cv, nmax = as.integer(nmax), n_points = nrow(kp),
+            n_cells = nrow(out),
             n_locations = nrow(kk),
             cells_left_out = c(shape = sum(sliver), size = sum(nb$too_big)),
             replicates = replicates,
@@ -1479,6 +1491,10 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
 }
 
 
+# The columns kriging_adequacy() adds beside the cells' IDs.
+.kriging_result_cols <- c("n", "mean", "se", "plain_var", "kr_pred", "kr_var",
+                          "kr_ratio", "kr_gain", "kr_shift", "kr_n_used")
+
 #' @export
 print.kriging_adequacy <- function(x, ...) {
   # `[` on a data frame keeps the class and drops the attributes, so a column
@@ -1487,7 +1503,11 @@ print.kriging_adequacy <- function(x, ...) {
   # table is an ordinary thing to do, and knitr reaches print() through
   # knit_print.data.frame() without being asked, so the subset prints as what it
   # now is instead of failing on the first missing piece.
-  if (is.null(attr(x, "variogram", exact = TRUE)) || is.null(attr(x, "n_points"))) {
+  # A row subset taken after sf::st_drop_geometry() keeps the attributes too,
+  # so the counts of the whole layer were printed for it: fewer rows than the
+  # result had say it is one.
+  if (is.null(attr(x, "variogram", exact = TRUE)) || is.null(attr(x, "n_points")) ||
+      !identical(nrow(x), attr(x, "n_cells") %||% nrow(x))) {
     y <- x
     class(y) <- setdiff(class(y), "kriging_adequacy")
     cat("Block-kriging adequacy (subset; the fitted summary is not carried",

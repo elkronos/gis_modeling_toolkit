@@ -1818,8 +1818,7 @@ create_voronoi_polygons <- function(
   pts_for_graph <- if (isTRUE(keep_duplicates)) geom_pts else .dedup_points(geom_pts)
   mp  <- sf::st_union(pts_for_graph)
   env <- sf::st_union(sf::st_geometry(boundary_expanded))
-  vor <- suppressWarnings(sf::st_voronoi(mp, envelope = env))
-  cells <- sf::st_collection_extract(vor, "POLYGON", warn = FALSE)
+  cells <- .voronoi_diagram(mp, env)
   cells_sfc <- sf::st_sfc(cells, crs = sf::st_crs(pts))
   cells <- sf::st_sf(geometry = cells_sfc)
   cells <- .safe_make_valid(cells)
@@ -1845,7 +1844,7 @@ create_voronoi_polygons <- function(
     # attribute columns onto the result, breaking the documented
     # "one polygon per unique point" contract.
     clip_to <- sf::st_union(sf::st_geometry(clip_to))
-    cells <- suppressWarnings(sf::st_intersection(cells, clip_to))
+    cells <- .clip_cells(cells, clip_to)
     # st_intersection can produce non-polygon slivers (LINESTRING, POINT)
     # and, for a cell that also touches the boundary from outside, a
     # GEOMETRYCOLLECTION holding its area; keep the polygonal part of each.
@@ -2521,7 +2520,7 @@ create_grid_polygons <- function(
     # In degrees s2 clips, and stopped with its bare message on a cell of the
     # lattice it refuses (a lattice laid past latitude 90).
     grid_sf <- withCallingHandlers(
-      suppressWarnings(sf::st_intersection(lattice, clip_to)),
+      .clip_cells(lattice, clip_to),
       error = function(e) {
         if (!in_degrees) return()
         a <- .grid_refused(NULL, integer(0), character(0), nrow(lattice),
@@ -3435,7 +3434,6 @@ build_tessellation <- function(
   # ---- Delaunay triangles ----
   if (identical(method, "triangles")) {
     pts <- if (isTRUE(keep_duplicates)) points_sf else .dedup_points(points_sf)
-    if (nrow(pts) < 3L) stop("build_tessellation(triangles): need at least 3 unique points.")
     # A layer that mixes POINT and MULTIPOINT is held by sf in an
     # sfc_GEOMETRY column, whose coordinates sf::st_coordinates() refuses
     # ("not implemented for objects of class sfc_GEOMETRY").  Its vertices
@@ -3452,7 +3450,8 @@ build_tessellation <- function(
     # CRS and for st_union(), which drops empty points anyway.
     coords <- coords[stats::complete.cases(coords) & is.finite(coords[, 1L]) &
                        is.finite(coords[, 2L]), , drop = FALSE]
-    if (nrow(coords) < 3L)
+    # Vertices, not features: one MULTIPOINT of ten vertices was refused.
+    if (nrow(unique(coords[, 1:2, drop = FALSE])) < 3L)
       stop("build_tessellation(triangles): need at least 3 unique points.")
     # Points on one line have no triangulation.  qhull returned a 0 x 3
     # matrix without an error, the fallback below then logged that
@@ -3529,13 +3528,23 @@ build_tessellation <- function(
              "Use method = \"voronoi\".", call. = FALSE)
     }
 
+    # Hull points on one line but for rounding, as on a lattice turned by some
+    # angle, are closed with triangles of no height: 28 of 204 on a 12 x 9
+    # lattice turned 20 degrees, one of them mended to a LINESTRING below, and
+    # points were indexed to them.  They hold no ground.
+    flat <- vapply(tri_sfc, function(g) {
+      e <- diff(g[[1L]][, 1:2])
+      abs(e[1L, 1L] * e[2L, 2L] - e[1L, 2L] * e[2L, 1L]) <=
+        2^-29 * max(rowSums(e^2))
+    }, logical(1))
+    if (any(flat) && !all(flat)) tri_sfc <- tri_sfc[!flat]
     tri_sf <- sf::st_sf(geometry = .safe_make_valid(tri_sfc))
     if (!is.null(boundary) && isTRUE(clip)) {
       # Union first: a multi-feature boundary would otherwise split straddling
       # triangles into one row per boundary feature and graft the boundary's
       # attribute columns onto the result.
       clip_to <- sf::st_union(sf::st_geometry(boundary))
-      tri_sf <- suppressWarnings(sf::st_intersection(tri_sf, clip_to))
+      tri_sf <- .clip_cells(tri_sf, clip_to)
       # Keep the polygonal part of each triangle (drop slivers, and keep the
       # area a GEOMETRYCOLLECTION holds) and non-empty rows.
       tri_sf <- .keep_polygonal(tri_sf)
@@ -3582,4 +3591,86 @@ build_tessellation <- function(
   }
 
   stop("build_tessellation(): unknown method.")
+}
+
+
+#' The Voronoi cells of a set of points, checked to be a partition
+#'
+#' GEOS can return a diagram whose cells overlap, or leave some out, where
+#' points lie on one circle but for rounding: a ring, or a lattice turned by
+#' some angle.  An 18 x 6 lattice turned 15 degrees came back with cells of 11.8
+#' times the area they stand in, and its 108 points in 53 of them, with
+#' nothing raised.  A diagram with one cell per point whose areas sum to the
+#' rectangle they fill is returned as it is.  Any other is drawn again with
+#' each point moved by at most \code{2^-28} of the extent (then more, up to
+#' \code{2^-22}), which parts the ties.  The moves follow the order of the
+#' coordinates, not of the rows, and no random number is drawn.
+#'
+#' @param mp The points, one MULTIPOINT in an \code{sfc}.
+#' @param env The envelope, an \code{sfc} polygon.
+#' @return An \code{sfc} of polygons.
+#' @keywords internal
+#' @noRd
+.voronoi_diagram <- function(mp, env) {
+  draw <- function(m)
+    sf::st_collection_extract(suppressWarnings(sf::st_voronoi(m, envelope = env)),
+                              "POLYGON", warn = FALSE)
+  xy <- unique(sf::st_coordinates(mp)[, 1:2, drop = FALSE])
+  n  <- nrow(xy)
+  tiles <- function(v) {
+    if (length(v) != n) return(FALSE)
+    if (n < 2L) return(TRUE)
+    v  <- sf::st_set_crs(v, NA)
+    bb <- as.numeric(sf::st_bbox(v))
+    # About a corner, so that a far origin does not cancel in the areas.
+    a  <- sum(as.numeric(sf::st_area(v - bb[1:2])))
+    isTRUE(abs(a / ((bb[3L] - bb[1L]) * (bb[4L] - bb[2L])) - 1) < 1e-6)
+  }
+  first <- draw(mp)
+  if (tiles(first)) return(first)
+  f <- .kmeans_frame(xy)
+  o <- order(order(f$z[, 1L], f$z[, 2L]))
+  # Two irrational steps: neighbours in the order move in unlike directions.
+  step <- cbind((o * 0.6180339887498949) %% 1 - 0.5,
+                (o * 0.7548776662466927) %% 1 - 0.5)
+  for (size in 2^-c(28, 26, 24, 22)) {
+    moved <- sf::st_multipoint(xy + size * f$scale * step)
+    v <- draw(sf::st_sfc(moved, crs = sf::st_crs(mp)))
+    if (tiles(v)) return(v)
+  }
+  .warn_and_log(paste0("create_voronoi_polygons(): the Voronoi diagram of these ",
+                       "%d points could not be drawn as a partition: some cells ",
+                       "overlap or are missing. Check the points for near-",
+                       "duplicates, or move the origin nearer to them."), n)
+  first
+}
+
+
+#' Cut cells to a region, overlaying only the ones its edge crosses
+#'
+#' \code{sf::st_intersection()} of every cell with the whole region costs the
+#' cells times the region's vertices, though a cell inside the region is
+#' returned as it is.  In degrees s2 cuts, as before, every cell.
+#'
+#' @param cells An \code{sf} polygon layer.
+#' @param clip_to An \code{sfc} with one geometry.
+#' @return The rows of \code{cells} that meet the region, cut to it.
+#' @keywords internal
+#' @noRd
+.clip_cells <- function(cells, clip_to) {
+  whole <- function() suppressWarnings(sf::st_intersection(cells, clip_to))
+  if (length(clip_to) != 1L || isTRUE(sf::st_is_longlat(clip_to))) return(whole())
+  hit <- sort(sf::st_intersects(clip_to, cells)[[1L]])
+  cut <- setdiff(hit, sf::st_covers(clip_to, cells)[[1L]])
+  g   <- sf::st_geometry(cells)
+  if (length(cut)) {
+    part <- suppressWarnings(sf::st_intersection(g[cut], clip_to))
+    from <- attr(part, "idx")[, 1L]
+    if (length(from) != length(cut) || !setequal(from, seq_along(cut)))
+      return(whole())
+    geoms <- unclass(g)[seq_along(g)]
+    geoms[cut[from]] <- unclass(part)[seq_along(cut)]
+    cells <- sf::st_set_geometry(cells, sf::st_sfc(geoms, crs = sf::st_crs(g)))
+  }
+  cells[hit, ]
 }

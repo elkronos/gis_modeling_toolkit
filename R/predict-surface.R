@@ -22,10 +22,18 @@
 .make_prediction_grid <- function(bb, crs, cell_size = NULL, n_cells = 10000L) {
   w <- as.numeric(bb[["xmax"]] - bb[["xmin"]])
   h <- as.numeric(bb[["ymax"]] - bb[["ymin"]])
-  if (!is.finite(w) || !is.finite(h) || w <= 0 || h <= 0)
+  if (!is.finite(w) || !is.finite(h))
     stop("predict_surface(): the fitted data has no finite extent.", call. = FALSE)
+  # A transect along an axis has no area to divide among `n_cells`, but a cell
+  # size lays one row of cells over it.
+  if (is.null(cell_size) && (w <= 0 || h <= 0))
+    stop("predict_surface(): the fitted data has no finite extent to divide ",
+         "into `n_cells` cells: it lies on one ",
+         if (w <= 0 && h <= 0) "point" else "line along an axis",
+         ". Pass `cell_size` for one row of cells, or a `grid`.", call. = FALSE)
 
-  if (is.null(cell_size)) {
+  derived <- is.null(cell_size)
+  if (derived) {
     # as.integer() silently returns NA above 2^31, and the error below then
     # blamed `cell_size` -- an argument the caller did not pass.  Validate the
     # argument the caller actually gave.
@@ -52,8 +60,10 @@
   # a bigger one).  create_grid_polygons() guards the identical mistake and
   # names the CRS units in its message; this builder is the sibling that did
   # not.
-  n_est <- ceiling(w / cell_size) * ceiling(h / cell_size)
-  if (is.finite(n_est) && n_est > .surface_max_cells) {
+  # A size derived from `n_cells`, which is checked above, can pass the limit
+  # only by the rounding up of each axis.
+  n_est <- max(1, ceiling(w / cell_size)) * max(1, ceiling(h / cell_size))
+  if (!derived && is.finite(n_est) && n_est > .surface_max_cells) {
     unit_lbl <- tryCatch({
       u <- sf::st_crs(crs)$units_gdal
       if (is.null(u) || is.na(u) || !nzchar(u)) "CRS units" else u
@@ -61,8 +71,8 @@
     stop(sprintf(paste0("predict_surface(): a cell size of %s on an extent of ",
                         "%s x %s would produce about %s cells, above the %s ",
                         "this function will build. Check that `cell_size` is in ",
-                        "the CRS units of the fitted data (%s), or raise ",
-                        "`n_cells` instead."),
+                        "the CRS units of the fitted data (%s), and pass a ",
+                        "larger one, or `n_cells` instead."),
                  format(signif(cell_size, 6)), format(signif(w, 4)),
                  format(signif(h, 4)),
                  format(n_est, big.mark = ",", scientific = FALSE),
@@ -393,8 +403,8 @@
 #'   prediction intervals and \code{cv_bayes()}'s calibration, pass
 #'   \code{type = "predict"} as well.
 #' @param ... Passed to \code{predict()}, e.g. \code{type = "predict"} for a
-#'   \code{bayesian_fit}.  Not \code{draws}, which this function sets itself
-#'   and refuses here.
+#'   \code{bayesian_fit}.  Not \code{draws} or \code{se.fit}, which this
+#'   function sets itself and refuses here.
 #' @return An \code{sf} POINT layer with a \code{.pred} column, and
 #'   \code{.pred_se} when \code{se = TRUE} and the backend gives one.  A
 #'   \code{.pred_se} column that a supplied \code{grid} carries from an
@@ -451,6 +461,9 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
          "predict_surface() requests the posterior draws itself when se = TRUE ",
          "and returns their SD as .pred_se. For the draw matrix, call ",
          "predict(object, newdata = grid, draws = TRUE).", call. = FALSE)
+  if (any(names(list(...)) %in% "se.fit"))
+    stop("predict_surface(): pass `se = TRUE` in place of `se.fit`; the standard ",
+         "errors are returned as .pred_se.", call. = FALSE)
 
   train <- object$data_sf
   if (!inherits(train, "sf"))
@@ -672,7 +685,13 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
       blk <- grid[idx, , drop = FALSE]
 
       got_pred <- FALSE
-      if (se_ok) {
+      if (se_ok && inherits(object, "gwr_fit")) {
+        # A GWR has no draws; its predict() gives the standard error itself.
+        d <- stats::predict(object, newdata = blk, se.fit = TRUE, ...)
+        preds_vec[idx] <- d$fit
+        se_vec[idx]    <- d$se.fit
+        got_pred <- TRUE
+      } else if (se_ok) {
         d <- try(stats::predict(object, newdata = blk, draws = TRUE, ...),
                  silent = TRUE)
         if (inherits(d, "try-error") || !is.matrix(d)) {
@@ -705,8 +724,9 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
   }, caller = "predict_surface", n_total = n)
 
   if (isTRUE(se) && !se_ok)
-    .log_warn(paste0("predict_surface(): `se = TRUE` but this backend does not ",
-                     "expose posterior draws; returning predictions only."))
+    .log_warn(paste0("predict_surface(): `se = TRUE` but this backend gives ",
+                     "neither posterior draws nor standard errors; returning ",
+                     "predictions only."))
 
   grid$.pred <- preds_vec
   # A grid that is an earlier surface carries that model's .pred_se.  It was
