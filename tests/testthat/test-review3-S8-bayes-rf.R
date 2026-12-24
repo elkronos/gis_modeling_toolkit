@@ -53,7 +53,7 @@ test_that("predict.rf_fit() returns all NA when every newdata row is incomplete"
   m <- model_metrics(fit, newdata = nd)
   expect_identical(m$n, 0L)
   # A failure inside ranger is still an error.
-  expect_error(predict(fit, d[1:4, ], type = "se"), "keep.inbag")
+  expect_error(predict(fit, d[1:4, ], type = "quantiles"), "quantreg")
 })
 
 test_that("predict_surface() on an rf_fit survives a chunk with no complete row", {

@@ -390,9 +390,22 @@ new_spatial_fit <- function(subclass, engine, formula, response_var,
   }
   yh <- do.call(stats::predict, c(list(object = object, newdata = newdata),
                                   predict_args))
-  # One number per row, or the scores below fail for a reason of their own
-  # (or, for NULL, come back as n = 0).  The package's own methods always
-  # give that; a predict() method written for a subclass may not.
+  list(yhat = yh, yhat_centred = yh, centre = 0)
+}
+
+#' The same, refused unless they are one number per row
+#'
+#' Scores of anything else fail for a reason of their own, or, for
+#' \code{NULL}, come back as \code{n = 0}.  The package's own methods always
+#' give one per row; a \code{predict()} method written for a subclass may not.
+#' Cross-validation does not use this: it skips such a fold and says so.
+#'
+#' @inheritParams .scored_predictions
+#' @keywords internal
+#' @noRd
+.scored_one_per_row <- function(object, newdata, predict_args = list()) {
+  sp <- .scored_predictions(object, newdata, predict_args)
+  yh <- sp$yhat
   if (!is.atomic(yh) || is.null(yh) || length(yh) != nrow(newdata))
     stop(sprintf(paste0("predict() for class '%s' returned %s where one value ",
                         "per row of `newdata` (%d) is needed."),
@@ -401,7 +414,7 @@ new_spatial_fit <- function(subclass, engine, formula, response_var,
                  else if (!is.atomic(yh)) paste("an object of class", class(yh)[1L])
                  else sprintf("%d value(s)", length(yh)),
                  nrow(newdata)), call. = FALSE)
-  list(yhat = yh, yhat_centred = yh, centre = 0)
+  sp
 }
 
 
@@ -1070,7 +1083,7 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
            object$response_var,
            "' to compute evaluation metrics. predict() can be used without it.",
            call. = FALSE)
-    sp <- .scored_predictions(object, newdata, list(...))
+    sp <- .scored_one_per_row(object, newdata, list(...))
     y_obs <- sf::st_drop_geometry(newdata)[[object$response_var]]
   }
   y_obs <- .checked_response(y_obs, object$response_var, "model_metrics")

@@ -1045,7 +1045,7 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
                      response_var))
       # A GWR whose response the fit took about a centre is scored on the
       # values less that centre (.scored_predictions()).
-      sp  <- .scored_predictions(fit, holdout_sf)
+      sp  <- .scored_one_per_row(fit, holdout_sf)
       yh  <- as.numeric(sp$yhat_centred)
       yc  <- sp$centre
       y   <- as.numeric(sf::st_drop_geometry(holdout_sf)[[response_var]])
