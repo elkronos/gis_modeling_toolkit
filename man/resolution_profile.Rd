@@ -1016,7 +1016,9 @@ default.  \code{NA} at nine cells or fewer.}
 in the cell means, from the fitted variogram alone via Krige's
 additivity relation (Cressie 1996), for square cells of the level's
 average area holding the level's average share of the layer's points
-with a response (larger is better).
+with a response (larger is better).  With an anisotropic variogram
+in \code{sac} the squares' sides run along the axes of the CRS the
+profile is computed in.
 This is the shrinkage factor of Fay and Herriot (1979).  The curve
 has an interior optimum, a broad one, which can lie below the range
 floor.  \code{select_resolution()} reads it at the levels at or above
