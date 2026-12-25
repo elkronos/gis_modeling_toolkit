@@ -64,3 +64,9 @@ macOS is not in the matrix, because GitHub fails a run when it has no Mac for
 it. Run the `check-macos` workflow by hand (Actions > check-macos > Run
 workflow) before a release, or after a change that may behave differently
 there.
+
+A job can also fail because its machine was missing, went away or stalled. The
+`retry-lost-jobs` workflow runs such a job again by itself, so a red check of
+that kind usually clears without a new push. A step that fails on its own is
+never retried. A job that hits its time limit three times stays failed, since
+that points to a check that hangs.
