@@ -309,7 +309,8 @@
 #'   warning), so re-assigning an already-assigned layer replaces the old IDs
 #'   and does not fail. Every other column is kept, including one named like
 #'   the polygons' own ID column when that is read from a fallback such as
-#'   `"id"` (a site `id` joined to cells keyed by `id`). If *no* feature
+#'   `"id"` (a site `id` joined to cells keyed by `id`). The geometry column
+#'   of `features_sf` cannot be called `polygon_id_col`. If *no* feature
 #'   falls inside any polygon
 #'   the result is empty (or all-`NA` with `keep_unassigned = TRUE`) and a
 #'   warning is raised, since the usual cause is two layers in different
@@ -563,15 +564,21 @@ assign_features_to_polygons <- function(
   # `id` -- collided inside st_join() and was dropped, although the result
   # only ever gains `polygon_id_col`.
   join_id <- "..poly_id"
-  p_sel <- p[, id_col, drop = FALSE]
-  names(p_sel)[names(p_sel) == id_col] <- join_id
+  p_sel <- sf::st_sf(`..poly_id` = p[[id_col]], geometry = sf::st_geometry(p))
 
   # st_join() suffixes columns present on both sides (`poly_id.x` /
   # `poly_id.y`), which would defeat the rename below and leave
   # `polygon_id_col` absent -- silently returning zero rows.  This is reachable
   # simply by re-assigning already-assigned points, or points that came out of
   # summarize_by_cell().  Drop the colliding column(s) up front instead.
-  collide <- intersect(unique(c(polygon_id_col, join_id)), names(f))
+  # A geometry column of that name cannot be dropped.
+  if (identical(attr(f, "sf_column"), polygon_id_col))
+    stop(sprintf(paste0("assign_features_to_polygons(): the geometry column of ",
+                        "`features_sf`, '%s', has the name of the polygon ID column ",
+                        "(`polygon_id_col`). Rename it: ",
+                        "sf::st_geometry(features_sf) <- \"geometry\"."),
+                 polygon_id_col), call. = FALSE)
+  collide <- intersect(polygon_id_col, names(f))
   if (length(collide)) {
     .warn_and_log(
       "assign_features_to_polygons(): `features_sf` already carries column(s) %s, which would collide with the polygon ID column; dropping them before the spatial join. Rename them first if you need to keep them.",
@@ -580,7 +587,15 @@ assign_features_to_polygons <- function(
     f <- f[, setdiff(names(f), collide), drop = FALSE]
   }
 
-  f$`..pre_join_row_id` <- seq_len(nrow(f))
+  # The join runs on the features' geometry and row numbers alone, and the
+  # IDs are put beside the features' own columns once it is done.  sf keeps
+  # columns of its own beside the features' (`.grp_a` and `.grp_b`, with
+  # `largest`), as the steps below do: a features column of such a name was
+  # lost, or, called `.grp_b`, read as the polygon each feature overlaps
+  # most, which gave wrong IDs with nothing said.
+  f_attrs <- f
+  f <- sf::st_sf(`..pre_join_row_id` = seq_len(nrow(f)), geometry = sf::st_geometry(f))
+  attr(f, "row.names") <- attr(f_attrs, "row.names")
 
   # An empty row takes no part in the choice of the rule, whatever its type:
   # a GEOMETRYCOLLECTION EMPTY, as an overlay returns, put every polygon of
@@ -786,16 +801,19 @@ assign_features_to_polygons <- function(
     # in every frame and `tie_break` decides it (.intersects_margin()).
     if (identical(predicate, sf::st_intersects))
       join_args$join <- function(x, y, ...) .intersects_margin(x, y, bb_p)
+    else {
+      # A predicate of the caller's reads the features under their own names,
+      # and the polygons with their own geometry column and class.
+      p_attrs <- p[, id_col, drop = FALSE]
+      if (!identical(attr(p, "sf_column"), join_id))
+        names(p_attrs)[names(p_attrs) == id_col] <- join_id
+      join_args$join <- function(x, y, ...) predicate(f_attrs, p_attrs, ...)
+    }
     joined <- withCallingHandlers(
       do.call(sf::st_join, join_args),
       error = function(e)
         .stop_join_degenerate(e, f, p_sel, f, p_sel, is.na(orig_crs), is.na(crs_p)))
   }
-  # The join ran on copies (moved into the polygons' CRS, repaired); hand
-  # back the geometry the caller passed, in the CRS it arrived in, rather
-  # than a transform round trip of it.
-  joined <- sf::st_set_geometry(joined, f_geom[joined[["..pre_join_row_id"]]])
-
   if (!identical(join_id, polygon_id_col)) {
     names(joined)[names(joined) == join_id] <- polygon_id_col
   }
@@ -899,7 +917,21 @@ assign_features_to_polygons <- function(
   unresolved_rows <- sort(unique(unresolved_rows))
   unassigned_rows <- sort(setdiff(
     joined[["..pre_join_row_id"]][is.na(joined[[polygon_id_col]])], unresolved_rows))
-  joined[["..pre_join_row_id"]] <- NULL
+  # The features' own columns, put together with the IDs as sf::st_join()
+  # does it.  The join ran on copies of the geometry (moved into the
+  # polygons' CRS, repaired); hand back the one the caller passed, in the CRS
+  # it arrived in, rather than a transform round trip of it.
+  at  <- joined[["..pre_join_row_id"]]
+  ids <- sf::st_drop_geometry(joined)[polygon_id_col]
+  f_geom_col <- attr(f_attrs, "sf_column")
+  if (inherits(f_attrs, "tbl_df")) {
+    joined <- dplyr::bind_cols(f_attrs[at, ], ids)
+  } else {
+    rows_as <- attr(joined, "row.names")
+    joined  <- cbind(as.data.frame(f_attrs)[at, , drop = FALSE], ids)
+    attr(joined, "row.names") <- rows_as
+  }
+  joined <- sf::st_set_geometry(sf::st_sf(joined, sf_column_name = f_geom_col), f_geom[at])
   if (length(unresolved_rows))
     .warn_classed("spatialkit_ties_unresolved",
                   paste0("assign_features_to_polygons(): %d of %d feature(s) match two or ",
