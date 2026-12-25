@@ -66,7 +66,10 @@ A layer a function only reads for its x and y, such as a boundary or
 the points and cover of a builder, is read in x and y when it mixes
 dimensions or its geometries carry M (XYM or XYZM). \code{\link[=coerce_to_points]{coerce_to_points()}}
 reduces a geometry that carries M in x and y as well, with the same
-warning; its page gives the exceptions.
+warning, and drops Z from all of its points, with that warning, when only
+some of them would have one. Its page gives the exceptions, one of which
+(points that carry M beside an empty geometry) leaves points that mix
+dimensions.
 }
 
 \section{Rows without a location}{

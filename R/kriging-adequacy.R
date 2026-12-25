@@ -522,7 +522,7 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
   # coerce_to_points() gives about them names an `x` and points this
   # function's caller never sees.
   if (!all(sf::st_geometry_type(pts, by_geometry = TRUE) == "POINT"))
-    pts <- .xy_if_mixed(coerce_to_points(.xy_if_mixed_or_m(pts), "auto"))
+    pts <- .xy_if_mixed(.points_for_xy(.xy_if_mixed_or_m(pts)))
   # A supplied variogram's range is a length in the CRS it was fitted in, so
   # the points go into that CRS, as summarize_by_cell() puts them.  Projected
   # anew here instead, a sac fitted in metres met points in km (or US feet)

@@ -62,7 +62,10 @@
 #' the points and cover of a builder, is read in x and y when it mixes
 #' dimensions or its geometries carry M (XYM or XYZM). [coerce_to_points()]
 #' reduces a geometry that carries M in x and y as well, with the same
-#' warning; its page gives the exceptions.
+#' warning, and drops Z from all of its points, with that warning, when only
+#' some of them would have one. Its page gives the exceptions, one of which
+#' (points that carry M beside an empty geometry) leaves points that mix
+#' dimensions.
 #'
 #' @section Rows without a location:
 #' A row has no location when its geometry is empty, or one of its
@@ -602,7 +605,8 @@ NULL
 #'   [ensure_stable_poly_id()], [predict_surface()] and
 #'   [area_of_applicability()]. A layer that mixes XY and XYZ (or XYM)
 #'   geometries came back in XY, or [coerce_to_points()] reduced geometries
-#'   that carry M in x and y. See "Mixed dimensions, Z and M" in
+#'   that carry M in x and y, or dropped Z from the points of a layer because
+#'   only some of them had one. See "Mixed dimensions, Z and M" in
 #'   [spatialkit-geometry]. Fields: `rows`, the rows that carried Z or M.
 #'
 #' @seealso [spatialkit_quiet()] for the console log, [spatialkit-options]

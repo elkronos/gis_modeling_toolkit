@@ -439,7 +439,8 @@ points nearer the origin, or pass \code{boundary}.
 \code{\link[=ensure_stable_poly_id]{ensure_stable_poly_id()}}, \code{\link[=predict_surface]{predict_surface()}} and
 \code{\link[=area_of_applicability]{area_of_applicability()}}. A layer that mixes XY and XYZ (or XYM)
 geometries came back in XY, or \code{\link[=coerce_to_points]{coerce_to_points()}} reduced geometries
-that carry M in x and y. See "Mixed dimensions, Z and M" in
+that carry M in x and y, or dropped Z from the points of a layer because
+only some of them had one. See "Mixed dimensions, Z and M" in
 \link{spatialkit-geometry}. Fields: \code{rows}, the rows that carried Z or M.
 }
 }

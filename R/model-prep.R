@@ -286,7 +286,7 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
   ll_given <- .is_longlat(data_sf)
   if (!all(sf::st_geometry_type(data_sf, by_geometry = TRUE) == "POINT")) {
     data_sf <- .xy_if_mixed(tryCatch(
-      coerce_to_points(.empty_unlocated(.xy_if_mixed_or_m(data_sf), lat = TRUE), pointize),
+      .points_for_xy(.empty_unlocated(.xy_if_mixed_or_m(data_sf), lat = TRUE), pointize),
       spatialkit_features_degenerate = function(e)
         .pointize_refused(e, "prep_model_data", pointize)))
   }
@@ -950,12 +950,30 @@ gp_lengthscale_bounds <- function(coords_xy, q_small = 0.25, max_n = 1000L) {
 }
 
 
+#' Points a function only reads for their x and y
+#'
+#' \code{coerce_to_points()}, without its warning of class
+#' \code{"spatialkit_zm_dropped"}: the caller hands it a copy that does not
+#' mix dimensions and carries no M, and does not return the points, so a Z
+#' left out of them is not something it has to say.
+#'
+#' @param x,mode As for \code{coerce_to_points()}.
+#' @return \code{coerce_to_points(x, mode)}.
+#' @keywords internal
+#' @noRd
+.points_for_xy <- function(x, mode = "auto") {
+  done <- .answer_for_classed("spatialkit_zm_dropped")
+  on.exit(done(), add = TRUE)
+  coerce_to_points(x, mode)
+}
+
 #' Reduce the caller's layer to points, or refuse in the caller's words
 #'
 #' \code{coerce_to_points(x, "auto")}, whose refusal of a polygon s2 cannot
 #' take a centroid of, or of a centroid GEOS puts outside its feature, is
 #' raised again by \code{.pointize_refused()}, naming \code{caller} and
-#' \code{arg}.  Other conditions are passed on.
+#' \code{arg}.  Other conditions are passed on, save the one
+#' \code{.points_for_xy()} answers for.
 #'
 #' @param x The layer, row for row with the caller's argument unless
 #'   \code{at} says otherwise.
@@ -964,7 +982,7 @@ gp_lengthscale_bounds <- function(coords_xy, q_small = 0.25, max_n = 1000L) {
 #' @keywords internal
 #' @noRd
 .pointize_auto <- function(x, caller, arg, at = NULL, n = NULL) {
-  tryCatch(coerce_to_points(x, "auto"),
+  tryCatch(.points_for_xy(x),
            spatialkit_features_degenerate = function(e)
              .pointize_refused(e, caller, arg = arg, at = at, n = n))
 }

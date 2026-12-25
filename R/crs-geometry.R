@@ -2928,6 +2928,55 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   sf::st_zm(x, drop = TRUE, what = "ZM")
 }
 
+#' The points of a layer in one dimension
+#'
+#' For \code{coerce_to_points()}, whose points are taken type by type: from a
+#' layer XYZ throughout, a POINT kept and the midpoint of a line have a Z,
+#' and GEOS's point of a polygon, a multipoint or a collection is XY.  sf
+#' reads a layer in the dimension of its first geometry, so
+#' \code{sf::st_coordinates()} laid the values of such a column out of step.
+#' When the points with a location do not have one dimension, Z and M are
+#' dropped from all of them, with a warning of class
+#' \code{"spatialkit_zm_dropped"} that carries as \code{rows} the rows whose
+#' point held one.  An empty point holds no coordinates: it takes the
+#' dimension of the others, without a word.  Beside points that carry M it
+#' stays in XY, as \code{.xy_if_reduced_m()} reads such a row.
+#'
+#' @param pts An sfc of POINTs, or a list of them.
+#' @param crs The CRS of the points.
+#' @return An sfc of POINTs in one dimension, save for empty points beside
+#'   ones that carry M; \code{pts} itself when it is an sfc in one dimension
+#'   already.
+#' @keywords internal
+#' @noRd
+.points_one_dim <- function(pts, crs) {
+  d <- vapply(pts, function(p) class(p)[1L], character(1), USE.NAMES = FALSE)
+  if (length(unique(d)) > 1L) {
+    pts   <- lapply(seq_along(pts), function(i) pts[[i]])
+    empty <- vapply(pts, function(p) all(is.na(p[1:2])), logical(1))
+    held  <- unique(d[!empty])
+    if (length(held) == 1L && held %in% c("XYM", "XYZM"))
+      return(sf::st_sfc(pts, crs = crs))
+    to    <- if (length(held)) held[1L] else d[1L]
+    if (length(held) > 1L) {
+      to   <- "XY"
+      rows <- which(!empty & d != "XY")
+      .warn_classed("spatialkit_zm_dropped",
+                    paste0("coerce_to_points(): the points of %d of the %d ",
+                           "geometries of `x` have Z or M coordinates and those ",
+                           "of others do not (GEOS takes the points of some ",
+                           "geometry types in x and y), so Z and M are dropped ",
+                           "and the points are returned in XY. Drop them with ",
+                           "sf::st_zm() first to silence this."),
+                    length(rows), length(d), data = list(rows = rows))
+    }
+    pts[empty] <- list(sf::st_point(rep(NA_real_, nchar(to)), dim = to))
+    pts[!empty & d != to] <- lapply(pts[!empty & d != to], sf::st_zm,
+                                    drop = TRUE, what = "ZM")
+  }
+  if (inherits(pts, "sfc")) pts else sf::st_sfc(pts, crs = crs)
+}
+
 #' Fast center points of per-feature bounding boxes
 #'
 #' @param x An sf object.
@@ -3320,6 +3369,13 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #' whose only geometries of another dimension than the first are empty and
 #' not points.
 #'
+#' The points of one layer have one dimension, with one exception, for M,
+#' given at the end of this section.  In a layer XYZ
+#' throughout, a POINT kept under `"auto"` and the midpoint of a line have a
+#' Z, and the points of polygons, multipoints and collections are XY.  When
+#' `x` gives points of both kinds, they all come back in XY, with a warning
+#' of the same class whose `rows` are the rows whose point had a Z.
+#'
 #' GEOS does not read M coordinates.  When the mode reduces a geometry that
 #' carries M (XYM or XYZM) to a point (any such geometry under
 #' `"centroid"`, `"point_on_surface"` and `"line_midpoint"`, any that is
@@ -3330,6 +3386,13 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #' POINT layer that carries M is returned as it is under `"auto"`.  Mode
 #' `"bbox_center"` reads the box of each geometry and gives XY points for
 #' any layer, with no warning about Z or M.
+#'
+#' The exception: under `"auto"`, POINT rows that carry M keep it beside an
+#' empty geometry of another type, whose point is an empty one in XY.  The
+#' points of such a layer mix dimensions, without a warning, so
+#' `sf::st_coordinates()` and `sf::st_distance()` can misread them and
+#' `sf::st_transform()` can stop.  Pass `sf::st_zm(x)`, or leave the empty
+#' rows out, before using the points.
 #'
 #' @section Errors:
 #' Each of these is an error of class `spatialkit_features_degenerate` that
@@ -3607,7 +3670,7 @@ coerce_to_points <- function(
   if (mode == "point_on_surface") {
     # Empty parts dropped first: GEOS segfaults on an empty line inside a
     # non-empty feature (see .drop_empty_parts()).
-    return(sf::st_set_geometry(x, surface_of(g, seq_along(g))))
+    return(sf::st_set_geometry(x, .points_one_dim(surface_of(g, seq_along(g)), crs)))
   }
 
   is_ll <- .is_longlat(x)
@@ -3819,7 +3882,7 @@ coerce_to_points <- function(
       ctr <- centroids_of(g[idx_other], idx_other)
       out[idx_other] <- as.list(ctr)
     }
-    return(sf::st_set_geometry(x, sf::st_sfc(out, crs = crs)))
+    return(sf::st_set_geometry(x, .points_one_dim(out, crs)))
   }
 
   # ---- mode == "auto" ----
@@ -3896,5 +3959,5 @@ coerce_to_points <- function(
     out[idx_other] <- as.list(ctr)
   }
 
-  sf::st_set_geometry(x, sf::st_sfc(out, crs = crs))
+  sf::st_set_geometry(x, .points_one_dim(out, crs))
 }

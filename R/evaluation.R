@@ -1075,8 +1075,8 @@ residual_morans_i <- function(fit,
   # the dimension of its first geometry, and GEOS does not read M.  No
   # points are returned, so nothing is said.
   coords <- tryCatch({
-    pts <- ensure_projected(.xy_if_mixed(coerce_to_points(
-      .xy_if_mixed_or_m(fit$data_sf), "auto")))
+    pts <- ensure_projected(.xy_if_mixed(.points_for_xy(
+      .xy_if_mixed_or_m(fit$data_sf))))
     sf::st_coordinates(pts)[, 1:2, drop = FALSE]
   }, error = function(e) NULL)
 

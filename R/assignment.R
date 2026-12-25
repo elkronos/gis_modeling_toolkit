@@ -5071,7 +5071,7 @@ summarize_by_cell <- function(assigned_points_sf,
   layer <- .empty_unlocated(layer, .beyond_pole_rows(layer), lat = TRUE)
   if (!all(sf::st_geometry_type(layer, by_geometry = TRUE) == "POINT"))
     layer <- .xy_if_mixed(
-      if (is.null(caller)) coerce_to_points(layer, "auto")
+      if (is.null(caller)) .points_for_xy(layer)
       else .pointize_auto(layer, caller, arg))
   given <- unname(sf::st_coordinates(layer)[, 1:2, drop = FALSE])
   far_given <- abs(given[, 1L]) > .POOL_XY_MAX | abs(given[, 2L]) > .POOL_XY_MAX
