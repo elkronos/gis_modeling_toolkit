@@ -4102,10 +4102,22 @@ estimate_sac_range <- function(points_sf, response_var,
     if (inherits(df[[response_var]], "units")) df[[response_var]] <- y_raw
     # In a formula `.` is every other column of the data, quoted or not, so a
     # column of that name goes by another one here: a predictor "." was
-    # detrended on every column of the layer.
-    dotted <- function(v) ifelse(v == ".", ".sac_dot", v)
-    v_resp <- dotted(response_var); v_pred <- dotted(predictor_vars)
-    names(df) <- dotted(names(df))
+    # detrended on every column of the layer.  A column named `.sac_x` or
+    # `.sac_y` goes by another one too, as the coordinates take those names
+    # for gls() below.  No column of the layer starts as the new names do (a
+    # column may have NA for its name).
+    own <- c(".", ".sac_x", ".sac_y")
+    stem <- ".sac_dot"
+    while (any(startsWith(names(df), stem), na.rm = TRUE)) stem <- paste0(stem, "_")
+    aliased <- function(v) ifelse(v %in% own, paste0(stem, match(v, own)), v)
+    v_resp <- aliased(response_var); v_pred <- aliased(predictor_vars)
+    names(df) <- aliased(names(df))
+    # An error that quotes one of the names `used` is told in the caller's.
+    in_own_names <- function(txt, used) {
+      at <- which(vapply(sprintf("'%s'", used), grepl, NA, x = txt, fixed = TRUE))[1L]
+      if (is.na(at)) txt else
+        sub(used[at], c(response_var, predictor_vars)[at], txt, fixed = TRUE)
+    }
     # Quoted, so that a column is a name and not an expression: "B5-B4"
     # detrended on B5 less B4 without a word, and "band 4" stopped the parser.
     fml <- stats::reformulate(sprintf("`%s`", v_pred), as.name(v_resp))
@@ -4206,7 +4218,8 @@ estimate_sac_range <- function(points_sf, response_var,
         why <- if (!.has_backend("nlme"))
           "was not fitted (package 'nlme' is not installed)"
         else if (!is.null(reml_unfitted))
-          sprintf("could not be fitted (%s)", reml_unfitted)
+          sprintf("could not be fitted (%s)",
+                  in_own_names(reml_unfitted, names(mf_fit)[seq_along(vn)]))
         else if (n_loc < 30L)
           sprintf(paste0("was not fitted: the %d row%s lie at %d location%s, fewer than ",
                          "the 30 it needs"),
@@ -4263,7 +4276,7 @@ estimate_sac_range <- function(points_sf, response_var,
                                      "failed (%s); the variogram is fitted to the RAW ",
                                      "response instead, which includes the trend."),
                               paste(predictor_vars, collapse = " + "),
-                              .try_error_message(lm_fit))
+                              in_own_names(.try_error_message(lm_fit), c(v_resp, v_pred)))
     } else {
       resid <- stats::residuals(lm_fit)
       if (length(resid) != n) {
