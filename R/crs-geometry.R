@@ -2381,7 +2381,9 @@
 #'       already carrying `"none"` is returned as it is, without the test,
 #'       which is how a `predict()` method replays a fit's decision so that
 #'       a subset of the training rows is not judged differently from the
-#'       whole.}
+#'       whole.  An object given `target_crs` without reprojection gets no
+#'       new record: one it already carries becomes `"none"` under a
+#'       projected target and is kept under one in longitude and latitude.}
 #'   }
 #' @family data preparation
 #' @seealso [spatialkit-geometry] for how input geometry and CRSs are read.
@@ -2465,6 +2467,12 @@ ensure_projected <- function(x, target_crs = NULL, purpose = c("distance", "area
         tcrs$input %||% "unknown"
       )
       sf::st_crs(x) <- tcrs
+      # A record of an earlier call, before the layer's CRS was removed, does
+      # not hold for coordinates stamped as planar.  Under a target in
+      # longitude and latitude they are degrees, as the record says, and
+      # predict() needs it to read a few rows of them as it read them all.
+      if (!is.null(attr(x, "crs_assumed")) && !.is_longlat(tcrs))
+        attr(x, "crs_assumed") <- "none"
       return(x)
     }
     if (!identical(xcrs, tcrs)) {
@@ -2514,9 +2522,10 @@ ensure_projected <- function(x, target_crs = NULL, purpose = c("distance", "area
     }
     # Record the NEGATIVE decision as well, so a predict() on CRS-less newdata
     # replays "these are planar, leave them alone" instead of re-deciding from
-    # newdata's own bounding box.
-    if (!isTRUE(attr(x, "crs_assumed") == "EPSG:4326"))
-      attr(x, "crs_assumed") <- "none"
+    # newdata's own bounding box.  A record the layer arrived with is of an
+    # earlier call, before its CRS was removed, and is replaced: left at
+    # "EPSG:4326", it had predict() read the fit's own rows as degrees.
+    if (!isTRUE(ll$lonlat)) attr(x, "crs_assumed") <- "none"
     return(x)
   }
 
@@ -2730,6 +2739,10 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
       "harmonize_crs(): `%s` has no CRS and its coordinates do not look like lon/lat; stamping '%s' onto it WITHOUT reprojection. Verify the coordinates are already expressed in that CRS, or set it explicitly with sf::st_crs().",
       which_obj, lbl
     )
+    # A record ensure_projected() left before the layer's CRS was removed does
+    # not hold for coordinates stamped as planar here, as in that function.
+    if (!is.null(attr(x, "crs_assumed")) && !.is_longlat(sf::st_crs(to)))
+      attr(x, "crs_assumed") <- "none"
     sf::st_set_crs(x, to)
   }
 

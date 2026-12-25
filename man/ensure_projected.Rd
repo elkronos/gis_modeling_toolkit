@@ -50,7 +50,9 @@ declined.  The attribute is also read on the way in: an object
 already carrying \code{"none"} is returned as it is, without the test,
 which is how a \code{predict()} method replays a fit's decision so that
 a subset of the training rows is not judged differently from the
-whole.}
+whole.  An object given \code{target_crs} without reprojection gets no
+new record: one it already carries becomes \code{"none"} under a
+projected target and is kept under one in longitude and latitude.}
 }
 }
 \description{
