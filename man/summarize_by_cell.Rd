@@ -36,7 +36,8 @@ numeric, are skipped with a warning.}
 \code{assigned_points_sf} has no column of that name, the first of
 \code{"poly_id"}, \code{"polygon_id"} and \code{"cell_id"} it carries is used; the
 message that names the column shows only with \code{quiet = FALSE}. The
-column of \code{cells_sf} is found as \code{cells_sf} says.}
+column of \code{cells_sf} is found as \code{cells_sf} says. It cannot have the
+name of a column of the summary (such as \code{n} or \code{resp_mean_z}).}
 
 \item{agg_funs}{Named list of aggregation functions. Default
 \code{list(mean = \(x) mean(x, na.rm = TRUE))}. Additional common options:
@@ -63,8 +64,9 @@ list and order \code{\link[=assign_features_to_polygons]{assign_features_to_poly
 from. A summarised ID that matches no cell is reported with a warning,
 since the join drops it with its points; a \code{cells_sf} with none of
 those columns, or one that is not an sf object, gives a warning and a
-plain data frame (an error with \code{area = TRUE}). When NULL (default), a
-plain data.frame/tibble is returned.}
+plain data frame (an error with \code{area = TRUE}). Its geometry column
+cannot have the name of a column of the summary (such as \code{n}) or of the
+ID column. When NULL (default), a plain data.frame/tibble is returned.}
 
 \item{deff}{Design-effect adjustment for standard errors. One of:
 \describe{

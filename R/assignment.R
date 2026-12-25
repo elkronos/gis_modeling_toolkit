@@ -2784,7 +2784,8 @@ assign_features_to_polygons <- function(
 #'   `assigned_points_sf` has no column of that name, the first of
 #'   `"poly_id"`, `"polygon_id"` and `"cell_id"` it carries is used; the
 #'   message that names the column shows only with `quiet = FALSE`. The
-#'   column of `cells_sf` is found as `cells_sf` says.
+#'   column of `cells_sf` is found as `cells_sf` says. It cannot have the
+#'   name of a column of the summary (such as `n` or `resp_mean_z`).
 #' @param agg_funs Named list of aggregation functions. Default
 #'   \code{list(mean = \(x) mean(x, na.rm = TRUE))}. Additional common options:
 #'   \code{median}, \code{sum}, \code{sd}. A single function
@@ -2809,8 +2810,9 @@ assign_features_to_polygons <- function(
 #'   from. A summarised ID that matches no cell is reported with a warning,
 #'   since the join drops it with its points; a `cells_sf` with none of
 #'   those columns, or one that is not an sf object, gives a warning and a
-#'   plain data frame (an error with `area = TRUE`). When NULL (default), a
-#'   plain data.frame/tibble is returned.
+#'   plain data frame (an error with `area = TRUE`). Its geometry column
+#'   cannot have the name of a column of the summary (such as `n`) or of the
+#'   ID column. When NULL (default), a plain data.frame/tibble is returned.
 #' @param deff Design-effect adjustment for standard errors. One of:
 #'   \describe{
 #'     \item{`1` (default)}{No adjustment; the classic IID standard error
@@ -3460,11 +3462,14 @@ summarize_by_cell <- function(assigned_points_sf,
   # The summary keeps the ID column beside its own, so an ID column of the
   # same name was replaced by the result's ("cell_weight") or returned twice
   # ("n"); a variable of that name stopped in dplyr's words.
+  # The names made from the summarised columns are checked below, once those
+  # are known.
+  id_clash <- paste0("summarize_by_cell(): the ID column '%s' has the name of a ",
+                     "column of the summary. Rename it in `assigned_points_sf` ",
+                     "(and in `cells_sf`).")
   if (id_col %in% c("n", "cell_weight", "deff_applied", "deff_method",
                     "cell_area", "n_per_area"))
-    stop(sprintf(paste0("summarize_by_cell(): the ID column '%s' has the name of a ",
-                        "column of the summary. Rename it in `assigned_points_sf` ",
-                        "(and in `cells_sf`)."), id_col), call. = FALSE)
+    stop(sprintf(id_clash, id_col), call. = FALSE)
   if (id_col %in% c(response_var, predictor_vars))
     stop(sprintf(paste0("summarize_by_cell(): '%s' is the ID column of the cells, so it ",
                         "cannot also be summarised as `%s`."), id_col,
@@ -3718,6 +3723,40 @@ summarize_by_cell <- function(assigned_points_sf,
                     paste(sprintf("'%s'", absent), collapse = ", "))
     present <- predictor_vars[predictor_vars %in% names(df)]
     if (length(present)) pred_num <- .resolve_numeric(df, present, "predictor")
+  }
+
+  # --- names the summary's own columns take ---
+  # The columns named after a summarised column, as .build_funs() and
+  # .pooled_columns() name them.  An ID column of such a name came back twice,
+  # or was replaced by the pooled values.
+  col_names <- function(role, cols) {
+    pre <- c(paste0(role, names(agg_funs), "_"), paste0(c("..sd_", "..se_",
+      if (!is.null(conf_level)) c("..neff_", "..df_", "..ci_lo_", "..ci_hi_"),
+      if (identical(estimate, "pooled")) c("..pooled_", "..pooled_w_", "..pooled_target_"),
+      if (!is.null(obs_level)) c("..obs_lo_", "..obs_hi_")), role))
+    as.vector(outer(pre, cols, paste0))
+  }
+  own_cols <- c(col_names("resp_", resp_num), col_names("pred_", pred_num))
+  if (id_col %in% own_cols)
+    stop(sprintf(id_clash, id_col), call. = FALSE)
+  # Inside summarise() the row count is `..n_rows` and the others start with
+  # `..out_`: an ID column of such a name was replaced by theirs.
+  if (id_col %in% c("..n_rows", paste0("..out_", own_cols)))
+    stop(sprintf(paste0("summarize_by_cell(): the ID column '%s' has the name of a ",
+                        "column the summary uses while it is computed. Rename it in ",
+                        "`assigned_points_sf` (and in `cells_sf`)."), id_col), call. = FALSE)
+  # The cells' geometry column stands beside the same columns once they are
+  # joined.  Of the same name, the summary's column was renamed ("n.y"), or
+  # written over the geometry, or the call stopped in dplyr's words.
+  if (inherits(cells_sf, "sf") && any(.cells_id_candidates(id_col) %in% names(cells_sf))) {
+    geom_col <- attr(cells_sf, "sf_column")
+    if (geom_col %in% c(id_col, "n", "cell_weight", own_cols,
+                        if (deff_requested) c("deff_applied", "deff_method"),
+                        if (isTRUE(area)) c("cell_area", "n_per_area")))
+      stop(sprintf(paste0("summarize_by_cell(): the geometry column of `cells_sf`, '%s', ",
+                          "has the name of a column of the summary. Rename it: ",
+                          "sf::st_geometry(cells_sf) <- \"geometry\"."), geom_col),
+           call. = FALSE)
   }
 
   # --- infinite values are missing values ---
@@ -4378,7 +4417,8 @@ summarize_by_cell <- function(assigned_points_sf,
   # equal to n, sd and se NA), with no message.  Build it under a reserved
   # name and rename once nothing can shadow it.
   names(out)[names(out) == "..n_rows"] <- "n"
-  names(out) <- sub("^\\.\\.out_", "", names(out))
+  # The ID column, the first, keeps its name whatever it starts with.
+  names(out)[-1L] <- sub("^\\.\\.out_", "", names(out)[-1L])
 
   # --- a standard deviation beyond the largest double ---
   # .cell_sd() gives Inf only where the spread inside the cell is of order
