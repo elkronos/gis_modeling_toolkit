@@ -765,7 +765,8 @@
 #' space cannot be compared (one side carried a CRS and the other did not).
 #' When no location can be taken for the rows of the data (an error on its
 #' geometry), the check is skipped with a log line that gives the cause, as
-#' it is when the coordinate spaces differ; it is not read as a pass in
+#' it is when the coordinate spaces differ, or when the data holds only rows
+#' of the folds that the probe did not sample; it is not read as a pass in
 #' silence.
 #' When the probe was taken on POINT geometry and the data is not, or the
 #' reverse, a mismatch is refused as that, not as folds from different data.
@@ -815,6 +816,17 @@
   m  <- match(probe$row_id, now$row_id)
   ok <- !is.na(m)
   if (!any(ok)) {
+    # The probe is a sample: a few rows of the layer the folds were built on
+    # (the rows of a fit whose outcome is mostly missing) can miss it, though
+    # the folds hold every one of them.
+    sp <- if (is.list(folds$folds)) folds$folds else folds
+    if (all(now$row_id %in% unlist(lapply(sp, function(s) c(s$train, s$test))))) {
+      .log_info(paste0("%s(): the rows of this data are in the supplied `folds`, ",
+                       "but none is among the rows whose location was recorded ",
+                       "with them, so the locations cannot be compared; skipping ",
+                       "the provenance check."), caller)
+      return(invisible(NULL))
+    }
     stop(sprintf(paste0("%s(): none of the row IDs in `folds` are present in ",
                         "the data. The folds were built from a different ",
                         "dataset; rebuild them with make_folds() on this one."),

@@ -371,9 +371,18 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
                         boundary = .cv_boundary_crs(boundary, "model_outcomes",
                                                     to = pts),
                         block_size = block_size)
+    # Of the layer as given, not of the prepared points, as the folds
+    # returned are used with it, and of the rows the folds hold: a probe of
+    # rows without an outcome has none in common with the rows of a fit.
+    folds$params$row_probe <- .fold_row_probe(
+      data_sf[data_sf$..row_id %in% src$..row_id, , drop = FALSE])
   }
   # Checked above against the layer as given; the models get the prepared one.
-  if (is.list(folds) && is.list(folds$params)) folds$params$row_probe <- NULL
+  # Only their copy goes without the probe: the folds returned without it were
+  # accepted on the same rows in another order and on other layers.
+  run_folds <- folds
+  if (is.list(run_folds) && is.list(run_folds$params))
+    run_folds$params$row_probe <- NULL
 
   seeds <- if (is.null(seed)) sample.int(.Machine$integer.max, length(tasks))
            else rep(seed, length(tasks))
@@ -382,7 +391,7 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
     if (!quiet)
       message(sprintf("model_outcomes(): %s (%s), %d of %d", tasks[[i]]$label,
                       models[i], i, length(tasks)))
-    .run_outcome(tasks[[i]], pts, folds, k, seeds[i], metrics, cv, fit, one_thread)
+    .run_outcome(tasks[[i]], pts, run_folds, k, seeds[i], metrics, cv, fit, one_thread)
   }
   results <- vector("list", length(tasks))
   # rstan::stanc() runs in a V8 engine set up when rstan is loaded, as it is
