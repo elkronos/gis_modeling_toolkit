@@ -4042,6 +4042,9 @@ estimate_sac_range <- function(points_sf, response_var,
   c_design <- NULL
   if (has_pred) {
     df <- pts_df
+    # A response with a unit is read as its numbers, as in `y_raw`: taken
+    # less a plain centre below, or read by gls(), a units value stops.
+    if (inherits(df[[response_var]], "units")) df[[response_var]] <- y_raw
     # Quoted, so that a column is a name and not an expression: "B5-B4"
     # detrended on B5 less B4 without a word, and "band 4" stopped the parser.
     fml <- stats::reformulate(sprintf("`%s`", predictor_vars), as.name(response_var))
@@ -5220,8 +5223,10 @@ print.sac_range <- function(x, ...) {
 #' INFO level.  Otherwise runs \code{estimate_sac_range()} with
 #' its console echo silenced and any R warning it raises muffled, because the
 #' caller did not ask for a range and an unidentified one only means the
-#' diagnostic cannot be given.  A failure of any other kind also yields
-#' \code{NA}.
+#' diagnostic cannot be given.  When \code{estimate_sac_range()} stops
+#' instead, the result is \code{NA} too, with an R warning that gives its
+#' reason: the check then did not run, and the folds would read as having
+#' passed it.
 #'
 #' @return A single number (possibly \code{NA}), stripped of the
 #'   \code{sac_range} class so that nothing downstream mistakes it for a
@@ -5251,7 +5256,13 @@ print.sac_range <- function(x, ...) {
                            range_frac = range_frac, seed = seed),
         warning = function(w) invokeRestart("muffleWarning")),
       threshold = logger::FATAL, namespace = "spatialkit", index = 2),
-    error = function(e) NA_real_, finally = done())
+    error = function(e) e, finally = done())
+  if (inherits(r, "error")) {
+    .warn_and_log(paste0("make_folds(block_kfold): the blocks were not checked ",
+                         "against the autocorrelation range, because it could not ",
+                         "be estimated: %s"), conditionMessage(r))
+    return(NA_real_)
+  }
   r <- suppressWarnings(as.numeric(r))
   if (length(r) != 1L || !is.finite(r) || r <= 0) NA_real_ else r
 }
