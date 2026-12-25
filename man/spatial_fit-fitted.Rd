@@ -25,10 +25,11 @@
 \value{
 A numeric vector of length \code{object$n}.  For a GWR, \code{NA}
 where the values cannot be read from the engine.  For a Bayesian GP,
-\code{NA} for a row beyond the fitted GP boundary, which only a copy given
-other data can hold; a posterior that cannot be drawn is an error, as is
-a family with a probability per response category (ordinal, categorical),
-which has no single fitted value per row.
+\code{NA} for a row that \code{predict()} would return as \code{NA}
+(beyond the fitted GP boundary, an unfitted level, an incomplete row),
+which only a copy given other data can hold; a posterior that cannot be
+drawn is an error, as is a family with a probability per response category
+(ordinal, categorical), which has no single fitted value per row.
 }
 \description{
 \code{fitted()} on a random forest, a GWR or a Bayesian GP fit returns one
@@ -72,7 +73,10 @@ other data does not read the original's values.  For such a copy the GP
 boundary is held at the one the model was fitted with, as \code{predict()}
 holds it for \code{newdata}: a row beyond it is \code{NA}, with a warning
 when the values are computed (see "Bayesian GP boundary" in
-\link{spatial_fit-predict}).  The entry is also tied to the
+\link{spatial_fit-predict}).  So is a row with a level the model was not
+fitted with, with a warning of class \code{spatialkit_new_levels}, and,
+without one, a row with a missing or non-finite predictor or no location.
+The entry is also tied to the
 sampling run: a refit or \code{update()} of the \code{brmsfit} recomputes.
 A \code{brmsfit} edited in place is what \code{\link{clear_fitted_cache}()}
 is for.  A copy made with \code{fit2 <- fit} shares the environment, so

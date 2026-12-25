@@ -227,7 +227,9 @@ be loaded or \pkg{Matrix} is not installed, so \code{moran_i} and \code{moran_z}
 are \code{NA} there. Install \pkg{Matrix}, or reinstall \pkg{FNN}. Fields:
 \code{limit}, \code{levels} and \code{missing}.
 \item \code{spatialkit_new_levels}. Raised by \code{\link[=predict.bayesian_fit]{predict.bayesian_fit()}} and
-\code{\link[=predict.gam_fit]{predict.gam_fit()}}. Rows carry a level of a categorical predictor that the model was not fitted with,
+\code{\link[=predict.gam_fit]{predict.gam_fit()}}, and by \code{\link[=fitted.bayesian_fit]{fitted.bayesian_fit()}}
+on a copy of a fit given other data. Rows carry a level of a categorical
+predictor that the model was not fitted with,
 so their predictions are \code{NA}. The warning names the predictor, the
 levels and the number of rows.
 \item \code{spatialkit_nndm_out_of_reach}. Raised by \code{\link[=make_folds]{make_folds()}} with \code{method = "nndm"} or \code{"knndm"}. The prediction points sit nearer to the data than

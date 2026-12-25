@@ -386,7 +386,9 @@ NULL
 #'   are `NA` there. Install \pkg{Matrix}, or reinstall \pkg{FNN}. Fields:
 #'   `limit`, `levels` and `missing`.
 #' * `spatialkit_new_levels`. Raised by [predict.bayesian_fit()] and
-#'   [predict.gam_fit()]. Rows carry a level of a categorical predictor that the model was not fitted with,
+#'   [predict.gam_fit()], and by [fitted.bayesian_fit()]
+#'   on a copy of a fit given other data. Rows carry a level of a categorical
+#'   predictor that the model was not fitted with,
 #'   so their predictions are `NA`. The warning names the predictor, the
 #'   levels and the number of rows.
 #' * `spatialkit_nndm_out_of_reach`. Raised by [make_folds()] with `method =
