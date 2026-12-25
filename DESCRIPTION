@@ -14,21 +14,24 @@ Description: Constructs analysis regions from the distribution of the data
     reports for each cell a count, a mean with its standard error and a
     pooled value pulled toward the mean of the observations in the 8
     nearest cells. A design effect can correct the standard errors for
-    autocorrelation within the cells. Projects lon/lat input to a
-    projected coordinate reference system chosen for the extent of the
-    data. Fits geographically weighted regression (its kernels,
-    diagnostics and forward selection follow 'GWmodel'; Lu et al. (2014)
+    autocorrelation within the cells. Projects lon/lat input to a projected
+    coordinate reference system chosen for the extent of the data. Fits
+    geographically weighted regression (its kernels, diagnostics and
+    forward selection follow 'GWmodel'; Lu et al. (2014)
     <doi:10.1080/10095020.2014.917453>), Bayesian Gaussian process
     regression (via 'brms', using the Hilbert space approximation of
-    Riutort-Mayol et al. (2023) <doi:10.1007/s11222-022-10167-2>) and
-    random forests (via 'ranger', with the permutation importance of Strobl
-    et al. (2007) <doi:10.1186/1471-2105-8-25>), each behind one S3 class
-    with consistent predict, fitted, residuals and plot methods. Provides
-    spatial cross-validation with random, block, buffered,
-    leave-location-out and nearest-neighbour distance-matched folds (Milà
-    et al. (2022) <doi:10.1111/2041-210X.13851>; Linnenbrink et al. (2024)
-    <doi:10.5194/gmd-17-5897-2024>), forward variable selection, model
-    comparison, prediction onto a regular surface, and the area of
+    Riutort-Mayol et al. (2023) <doi:10.1007/s11222-022-10167-2>), spatial
+    generalised additive models for continuous, count, binary and other
+    responses (via 'mgcv'; Wood (2011)
+    <doi:10.1111/j.1467-9868.2010.00749.x>) and random forests (via
+    'ranger', with the permutation importance of Strobl et al. (2007)
+    <doi:10.1186/1471-2105-8-25>), each behind one S3 class with consistent
+    predict, fitted, residuals and plot methods, and models many outcomes
+    in one call. Provides spatial cross-validation with random, block,
+    buffered, leave-location-out and nearest-neighbour distance-matched
+    folds (Milà et al. (2022) <doi:10.1111/2041-210X.13851>; Linnenbrink et
+    al. (2024) <doi:10.5194/gmd-17-5897-2024>), forward variable selection,
+    model comparison, prediction onto a regular surface, and the area of
     applicability of Meyer and Pebesma (2021) <doi:10.1111/2041-210X.13650>
     to flag where a fitted model extrapolates beyond its training data.
 License: MIT + file LICENSE
@@ -52,6 +55,7 @@ Suggests:
     sp,
     GWmodel,
     ranger,
+    mgcv,
     brms (>= 2.17.0),
     cmdstanr,
     loo,
@@ -72,4 +76,4 @@ Suggests:
 Additional_repositories: https://stan-dev.r-universe.dev
 Config/testthat/edition: 3
 VignetteBuilder: knitr
-Config/roxygen2/version: 8.1.0
+Config/roxygen2/version: 8.1.2

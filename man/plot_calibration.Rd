@@ -54,9 +54,11 @@ plot_calibration(cv)
 Other cross-validation:
 \code{\link[=compare_models_cv]{compare_models_cv()}},
 \code{\link[=cv_bayes]{cv_bayes()}},
+\code{\link[=cv_gam]{cv_gam()}},
 \code{\link[=cv_gwr]{cv_gwr()}},
 \code{\link[=cv_rf]{cv_rf()}},
 \code{\link[=cv_spatial]{cv_spatial()}},
+\code{\link[=model_outcomes]{model_outcomes()}},
 \code{\link[=plot_cv_metrics]{plot_cv_metrics()}}
 }
 \concept{cross-validation}

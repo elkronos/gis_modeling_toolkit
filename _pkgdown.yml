@@ -157,12 +157,13 @@ reference:
 
 - title: Fit a model
   desc: >
-    Random forest, GWR and Bayesian GP backends behind one `spatial_fit`
+    Random forest, GWR, spatial GAM and Bayesian GP backends behind one `spatial_fit`
     class, the length-scale bounds the GP uses, and the constructor for a
     backend of your own.
   contents:
   - fit_rf_model
   - fit_gwr_model
+  - fit_gam_model
   - fit_bayesian_spatial_model
   - gp_lengthscale_bounds
   - new_spatial_fit
@@ -170,8 +171,8 @@ reference:
 - title: Use a fitted model
   desc: >
     `print()`, `summary()` and `plot()` for any fit; `predict()`, `fitted()`
-    and `residuals()` for each backend; and `coef()` for GWR and the Bayesian
-    GP, since a forest has no coefficients. A forest's fitted values and
+    and `residuals()` for each backend; and `coef()` for all but the
+    forest, which has no coefficients. A forest's fitted values and
     residuals are out-of-bag.
   contents:
   - print.spatial_fit
@@ -198,14 +199,16 @@ reference:
 
 - title: Cross-validate and compare
   desc: >
-    Score a model on held-out blocks, compare backends on the same folds, and
-    plot the per-fold spread and interval calibration.
+    Score a model on held-out blocks, compare backends on the same folds,
+    model many outcomes in one call, and plot the per-fold spread and interval calibration.
   contents:
   - cv_spatial
   - cv_rf
   - cv_gwr
+  - cv_gam
   - cv_bayes
   - compare_models_cv
+  - model_outcomes
   - plot_cv_metrics
   - plot_calibration
 

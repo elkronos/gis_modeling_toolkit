@@ -47,6 +47,8 @@ gwr-model-selection
 hex-target-cells
 level-selection
 lscale-prior
+model-gam
+model-outcomes
 morans-variance
 morans-weights
 multipoint-geometry

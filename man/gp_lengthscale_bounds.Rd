@@ -92,6 +92,7 @@ b * sqrt(2 * log(20))
 \seealso{
 Other model fitting:
 \code{\link[=fit_bayesian_spatial_model]{fit_bayesian_spatial_model()}},
+\code{\link[=fit_gam_model]{fit_gam_model()}},
 \code{\link[=fit_gwr_model]{fit_gwr_model()}},
 \code{\link[=fit_rf_model]{fit_rf_model()}},
 \code{\link[=new_spatial_fit]{new_spatial_fit()}}

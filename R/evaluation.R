@@ -73,6 +73,7 @@
     "GWR" = requireNamespace("sp", quietly = TRUE),
     "Bayesian" = requireNamespace("brms", quietly = TRUE),
     "RF" = requireNamespace("ranger", quietly = TRUE),
+    "GAM" = requireNamespace("mgcv", quietly = TRUE),
     FALSE
   )
 }
@@ -2056,7 +2057,7 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #' @param response_var Response column name.
 #' @param predictor_vars Predictor column names.
 #' @param models Character vector: any subset of \code{c("GWR", "Bayesian",
-#'   "RF")}, in any order.  Each is cross-validated on the same \code{folds}.
+#'   "RF", "GAM")}, in any order.  Each is cross-validated on the same \code{folds}.
 #'   Names outside that set raise a warning and are dropped; if nothing
 #'   recognised remains, this is an error.  A recognised model whose backend
 #'   package is not installed is dropped with a message, so the call still
@@ -2111,6 +2112,8 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #' @param rf_args Extra arguments for \code{\link{cv_rf}}, which passes
 #'   anything it does not recognise on to \code{\link{fit_rf_model}} and thence
 #'   to \code{ranger::ranger()}.
+#' @param gam_args Extra arguments for \code{\link{cv_gam}()}, such as
+#'   \code{list(family = "poisson")}.
 #' @param summary \code{"mean"} or \code{"median"} for the Bayesian GP's
 #'   predictions.
 #' @param quiet Logical; suppress this function's progress \code{message()}s.
@@ -2150,7 +2153,7 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #' the posterior predictive interval at each level, averaged across folds
 #' weighted by each fold's \code{n_pred}) and \code{mean_CRPS} (the
 #' continuous ranked probability score, lower is better).  They are \code{NA}
-#' on the GWR and RF rows, which produce point predictions and no draws, and
+#' on the GWR, RF and GAM rows, which produce point predictions and no draws, and
 #' absent when no Bayesian GP ran.  Read coverage against its nominal
 #' level: 0.95 at \code{coverage_95} is calibrated, well below it is
 #' overconfident, well above it is wider than it needs to be.
@@ -2192,9 +2195,9 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #'       \code{\link{model_metrics}()}).}
 #'     \item{\code{by_fold}}{The \code{fold_metrics} of every model that
 #'       ran, stacked, with a \code{model} column.}
-#'     \item{\code{gwr_cv}, \code{bayes_cv}, \code{rf_cv}}{The full
-#'       \code{\link{cv_gwr}()}, \code{\link{cv_bayes}()} and
-#'       \code{\link{cv_rf}()} result of each model that ran.}
+#'     \item{\code{gwr_cv}, \code{bayes_cv}, \code{rf_cv}, \code{gam_cv}}{The
+#'       full \code{\link{cv_gwr}()}, \code{\link{cv_bayes}()},
+#'       \code{\link{cv_rf}()} and \code{\link{cv_gam}()} result of each model that ran.}
 #'   }
 #' @references
 #' Heaton, M. J., Datta, A., Finley, A. O., Furrer, R., Guinness, J.,
@@ -2233,7 +2236,8 @@ compare_models_cv <- function(
     k = 5, seed = 123, folds = NULL, boundary = NULL, pointize = "auto",
     gwr_args = list(), bayes_args = list(), rf_args = list(),
     summary = c("mean", "median"),
-    quiet = FALSE, block_size = NULL, auto_range = FALSE, metrics = NULL
+    quiet = FALSE, block_size = NULL, auto_range = FALSE, metrics = NULL,
+    gam_args = list()
 ) {
   summary <- match.arg(summary)
   .msg <- function(...) if (!quiet) message(...)
@@ -2245,7 +2249,7 @@ compare_models_cv <- function(
   # Unrecognised model names used to be dropped by a bare intersect(), so
   # models = "RF" silently ran GWR instead of what was asked for -- a wrong
   # answer presented as the right one.
-  known    <- c("GWR", "Bayesian", "RF")
+  known    <- c("GWR", "Bayesian", "RF", "GAM")
   models   <- unique(as.character(models))
   unknown  <- setdiff(models, known)
   models   <- intersect(models, known)
@@ -2413,6 +2417,27 @@ compare_models_cv <- function(
     }
   }
 
+  if ("GAM" %in% models) {
+    .msg("compare_models_cv(): running CV for GAM ...")
+    # As for cv_rf(): cv_gam() has `...`, so nothing is filtered out.
+    base <- .merge_args(
+      list(data_sf = data_sf, response_var = response_var,
+           predictor_vars = predictor_vars, folds = folds,
+           k = k, seed = seed, boundary = boundary, pointize = pointize,
+           metrics = metrics),
+      gam_args, "gam_args"
+    )
+    gam_cv <- do.call(cv_gam, base)
+    cv_results$gam_cv <- gam_cv
+    ov <- as.data.frame(gam_cv$overall)
+    ov$model <- "GAM"
+    comparison_rows[["GAM"]] <- ov
+    bf <- as.data.frame(gam_cv$fold_metrics)
+    if (nrow(bf)) {
+      bf$model <- "GAM"; by_fold_rows[["GAM"]] <- bf
+    }
+  }
+
   # `model` last whatever order the backends ran in: a Bayesian row that came
   # after a GWR row would otherwise put its coverage columns after `model`.
   as_table <- function(rows) {
@@ -2438,7 +2463,8 @@ compare_models_cv <- function(
   if (length(ids) >= 2L) {
     common <- Reduce(intersect, ids)
     if (!all(vapply(ids, setequal, logical(1), common))) {
-      lab <- c(gwr_cv = "GWR", bayes_cv = "Bayesian", rf_cv = "RF")[names(ids)]
+      lab <- c(gwr_cv = "GWR", bayes_cv = "Bayesian", rf_cv = "RF",
+               gam_cv = "GAM")[names(ids)]
       all_rows <- as_table(comparison_rows)
       .warn_and_log(paste0(
         "compare_models_cv(): the models predicted different rows (%s), so ",

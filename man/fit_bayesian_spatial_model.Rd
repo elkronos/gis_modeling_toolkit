@@ -766,6 +766,7 @@ confounding in linear models. \emph{The American Statistician}
 length-scale range the prior is set over.
 
 Other model fitting:
+\code{\link[=fit_gam_model]{fit_gam_model()}},
 \code{\link[=fit_gwr_model]{fit_gwr_model()}},
 \code{\link[=fit_rf_model]{fit_rf_model()}},
 \code{\link[=gp_lengthscale_bounds]{gp_lengthscale_bounds()}},

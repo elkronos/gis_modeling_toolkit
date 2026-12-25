@@ -27,6 +27,7 @@ has_ranger <- requireNamespace("ranger",  quietly = TRUE)
 has_sp     <- requireNamespace("sp",      quietly = TRUE)
 has_gstat  <- requireNamespace("gstat",   quietly = TRUE)
 has_ggplot <- requireNamespace("ggplot2", quietly = TRUE)
+has_mgcv   <- requireNamespace("mgcv",    quietly = TRUE)
 runs <- has_ranger && has_sp && has_gstat && has_ggplot
 
 knitr::opts_chunk$set(
@@ -49,7 +50,7 @@ cat("*(The code below needs `ranger`, `sp`, `gstat` and `ggplot2`, and at",
 A cross-validated score says how far the predictions fell from held-out
 values. It does not say whether the model left spatial structure in its
 residuals, or at which locations the score applies. This article fits the
-random forest and GWR on one simulated field and shows the code for the
+random forest, GWR and a spatial GAM on one simulated field and shows the code for the
 Bayesian GP, writes a backend of its own, scores them on the same folds, and
 then answers those two questions. It also shows how to
 choose predictors without letting the choice see the held-out rows.
@@ -60,7 +61,7 @@ figures. Where one is missing, the code that needs it is shown but not run.*
 
 ## Choosing a backend
 
-The package fits three backends behind one `spatial_fit` class, so the
+The package fits four backends behind one `spatial_fit` class, so the
 functions that check, compare and map a fit take any of them. `compare_models_cv()` scores them
 on the same folds. Before running it, pick the candidates by what each
 backend gives you:
@@ -69,13 +70,14 @@ backend gives you:
 |---|---|---|
 | Random forest, `fit_rf_model()` | nonlinear effects and interactions you do not write down; permutation importance in place of coefficients | `ranger` |
 | GWR, `fit_gwr_model()` | coefficients that vary across the map, which you can map and interpret | `sp` |
+| Spatial GAM, `fit_gam_model()` | a smooth surface plus predictor effects for a continuous, count, 0/1, proportion or skewed response through `family`, in seconds; many outcomes at once with `model_outcomes()` | `mgcv` |
 | Bayesian GP, `fit_bayesian_spatial_model()` | a posterior distribution: predictive intervals, a standard error for each point of a surface, and the continuous ranked probability score (CRPS); count, binary, ordinal and categorical responses through `family` | `brms` and a C++ toolchain |
 
 The random forest is the cheapest to fit and to cross-validate. Each fold of
 `cv_bayes()` is a full MCMC (Markov chain Monte Carlo) run, so the Bayesian GP is by far the slowest of
-the three, with GWR between them.
+the four, with GWR and the GAM between them.
 
-No backend fixes folds that are wrong for the map. All three can predict from
+No backend fixes folds that are wrong for the map. All four can predict from
 location, the forest when it is given the coordinates, so the fold scheme has
 to match the distances the map predicts at before a comparison of backends
 means anything; `vignette("spatial-cross-validation")` covers that. If the
@@ -105,7 +107,7 @@ xy$z  <- 1.5 * xy$a + field + rnorm(n, sd = 0.3)
 pts   <- st_as_sf(xy, coords = c("x", "y"), crs = 32632)
 ```
 
-## The three backends
+## The backends
 
 ### Random forest
 
@@ -166,6 +168,43 @@ it. "What the basis resolves" on `?fit_bayesian_spatial_model` explains the
 floor. `predictor_vars = character(0)` fits a GP with an intercept alone,
 which shows how much of the surface the spatial term carries without the
 predictors.
+
+### Spatial GAM, for counts and other response types
+
+The spatial GAM adds a smooth surface over the coordinates to the predictors.
+`family` says what kind of response it is. Here is a count driven by the same
+predictor and field:
+
+```{r gam, eval=runs && has_mgcv}
+pts$cases <- rpois(n, exp(0.5 + 0.4 * pts$a + 0.5 * field))
+gam <- fit_gam_model(pts, "cases", c("a", "b"), family = "poisson")
+gam
+coef(gam)
+```
+
+The coefficients are on the log scale, so `exp()` of a slope is the ratio by
+which the expected count changes per unit of the predictor.
+
+### Many outcomes at once
+
+`model_outcomes()` takes a table with one row per outcome, builds one set of
+spatial folds, and scores and fits every model on it. An outcome that fails is
+reported in the table and does not stop the rest. `parallel = 4` runs four
+outcomes at a time.
+
+```{r outcomes, eval=runs && has_mgcv}
+pts$high <- as.integer(pts$z > 1)
+res <- model_outcomes(
+  pts,
+  data.frame(response_var = c("z", "cases", "high"),
+             family       = c("gaussian", "poisson", "binomial")),
+  predictor_vars = c("a", "b"), k = 4, quiet = TRUE)
+res
+```
+
+RMSE is in each response's own units, so it does not rank one outcome against
+another. `res$fits$cases` is the fitted model for the counts, and
+`res$cv$cases` its cross-validation.
 
 ## Writing your own backend
 

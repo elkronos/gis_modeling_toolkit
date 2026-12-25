@@ -168,6 +168,7 @@ jobs:
             any::Matrix
             any::geometry
             any::ranger
+            any::mgcv
             any::tibble
             any::spdep
           needs: check
@@ -175,7 +176,7 @@ jobs:
       - name: Confirm optional backends are installed
         run: |
           for (p in c("sp", "GWmodel", "gstat", "FNN", "Matrix", "geometry",
-                      "ranger", "tibble", "spdep")) {
+                      "ranger", "mgcv", "tibble", "spdep")) {
             if (!requireNamespace(p, quietly = TRUE))
               stop("Backend package not installed: ", p)
           }

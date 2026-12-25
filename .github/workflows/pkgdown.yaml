@@ -43,7 +43,7 @@ jobs:
 
       # Hard dependencies plus the optional packages the articles and the
       # reference examples gate their code on: ggplot2, gstat, sp, geometry,
-      # ranger and patchwork.  Seven of the nine articles gate chunks on them
+      # ranger, mgcv and patchwork.  Seven of the nine articles gate chunks on them
       # (Get started, Choosing a resolution, Building cells, Spatial
       # cross-validation, Fitting and checking models, Exporting and
       # reporting, and the North Carolina example); Troubleshooting and the
@@ -73,6 +73,7 @@ jobs:
             any::Matrix
             any::geometry
             any::ranger
+            any::mgcv
             any::tibble
             any::patchwork
 
@@ -81,7 +82,7 @@ jobs:
       - name: Confirm the vignette dependencies are installed
         run: |
           for (p in c("ggplot2", "sp", "GWmodel", "gstat", "geometry", "ranger",
-                      "patchwork")) {
+                      "mgcv", "patchwork")) {
             if (!requireNamespace(p, quietly = TRUE))
               stop("Vignette dependency not installed: ", p)
           }

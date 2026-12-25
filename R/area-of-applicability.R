@@ -1335,18 +1335,19 @@
 #' \emph{Weights}.
 #'
 #' @section Models whose predictions depend on location:
-#' For three kinds of model the prediction is a function of where the point
+#' For four kinds of model the prediction is a function of where the point
 #' is, not only of its covariates, so the index has to measure location too.
 #' Without that a prediction point far outside the training extent but with
 #' ordinary covariate values reads as \emph{inside} the area of
 #' applicability, which is exactly the extrapolation this index exists to
 #' catch.  \code{coords = "auto"} (the default) measures location for all
-#' three; \code{coords = "no"} turns it off, with a logged caution;
+#' four; \code{coords = "no"} turns it off, with a logged caution;
 #' \code{coords = "yes"} measures it for any model, or for none.
 #'
 #' A GWR (\code{gwr_fit}) has coefficients that vary over the map, a
 #' Bayesian GP fit (\code{bayesian_fit}) has a Gaussian-process term in the
-#' coordinates, and a forest fitted with \code{include_coords = TRUE} splits
+#' coordinates, a spatial GAM (\code{gam_fit}) has a smooth surface over
+#' them, and a forest fitted with \code{include_coords = TRUE} splits
 #' on the coordinates.  For these, and under \code{coords = "yes"}, location
 #' gets an index of its own, built like the predictor index but in the
 #' coordinates:
@@ -1704,8 +1705,8 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
   # Every such model gets a location index of its own -- distance to the
   # nearest training point in map space -- and a point must be inside on both
   # indices:
-  #   "index"  a GWR's coefficients and a Bayesian fit's Gaussian process are
-  #            functions of location whatever the covariates are.  As two
+  #   "index"  a GWR's coefficients, a Bayesian fit's Gaussian process and a
+  #            GAM's surface are functions of location whatever the covariates are.  As two
   #            more equally weighted columns location would be diluted: with
   #            12 covariates, 89% of points 200 to 500 units beyond a
   #            1000-unit extent still read as inside.
@@ -1720,7 +1721,7 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
   #            counts location whatever the weight.
   xy_predictors  <- !is.null(model) && isTRUE(model$info$include_coords)
   location_model <- !is.null(model) &&
-    (xy_predictors || inherits(model, c("gwr_fit", "bayesian_fit")))
+    (xy_predictors || inherits(model, c("gwr_fit", "bayesian_fit", "gam_fit")))
   coord_mode <- switch(coords,
     auto = if (xy_predictors) "both" else if (location_model) "index"
            else "none",

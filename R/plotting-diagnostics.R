@@ -194,7 +194,7 @@ plot_cv_metrics <- function(cv, metric = "RMSE", ...) {
     # older result, or a per-fold extra, may still be reachable through the
     # backend's own list.
     sub <- switch(models[i], GWR = cmp$gwr_cv, Bayesian = cmp$bayes_cv,
-                  RF = cmp$rf_cv, NULL)
+                  RF = cmp$rf_cv, GAM = cmp$gam_cv, NULL)
     if (is.list(sub) && !is.null(sub$overall))
       return(.pooled_metric_one(sub, as.data.frame(sub$overall), metric))
     NA_real_

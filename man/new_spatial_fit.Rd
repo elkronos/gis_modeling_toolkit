@@ -170,6 +170,7 @@ c(attempted = cv$n_folds_attempted, succeeded = cv$n_folds_succeeded)
 
 Other model fitting:
 \code{\link[=fit_bayesian_spatial_model]{fit_bayesian_spatial_model()}},
+\code{\link[=fit_gam_model]{fit_gam_model()}},
 \code{\link[=fit_gwr_model]{fit_gwr_model()}},
 \code{\link[=fit_rf_model]{fit_rf_model()}},
 \code{\link[=gp_lengthscale_bounds]{gp_lengthscale_bounds()}}

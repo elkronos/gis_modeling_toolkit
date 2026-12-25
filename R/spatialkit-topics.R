@@ -385,8 +385,8 @@ NULL
 #'   be loaded or \pkg{Matrix} is not installed, so `moran_i` and `moran_z`
 #'   are `NA` there. Install \pkg{Matrix}, or reinstall \pkg{FNN}. Fields:
 #'   `limit`, `levels` and `missing`.
-#' * `spatialkit_new_levels`. Raised by [predict.bayesian_fit()]. Rows carry
-#'   a level of a categorical predictor that the model was not fitted with,
+#' * `spatialkit_new_levels`. Raised by [predict.bayesian_fit()] and
+#'   [predict.gam_fit()]. Rows carry a level of a categorical predictor that the model was not fitted with,
 #'   so their predictions are `NA`. The warning names the predictor, the
 #'   levels and the number of rows.
 #' * `spatialkit_nndm_out_of_reach`. Raised by [make_folds()] with `method =
@@ -442,6 +442,9 @@ NULL
 #'   `attr(x, "bounds")` gives the floor, the ceiling and `ceiling_from`.
 #'   Fields: `reason`, `n` and `min_cell_n`, and `obs_per_cell` for a ladder
 #'   of sizes.
+#' * `spatialkit_outcomes_incomplete`. Raised by [model_outcomes()]. Some
+#'   outcomes failed, or were scored on fewer folds than asked for. Read
+#'   `status` and `error` in the result's `table`. Fields: `labels`.
 #' * `spatialkit_partition_unused`. Raised by [get_voronoi_seeds()] and
 #'   [voronoi_seeds_kmeans()]. Given a profile or a selection, the call also
 #'   named a `partition`, `init` or density setting other than the

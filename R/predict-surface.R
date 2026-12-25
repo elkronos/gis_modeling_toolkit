@@ -399,7 +399,9 @@
 #'   the SD of the posterior draws \code{predict()} returns, and those are of
 #'   the expected value by default (\code{type = "epred"}): the uncertainty
 #'   of the mean surface, not of a new observation, which also carries the
-#'   observation noise.  For the predictive SD, the one that goes with
+#'   observation noise.  A \code{gwr_fit} and a \code{gam_fit} likewise give
+#'   the standard error of the fitted value.  For the Bayesian predictive
+#'   SD, the one that goes with
 #'   prediction intervals and \code{cv_bayes()}'s calibration, pass
 #'   \code{type = "predict"} as well.
 #' @param ... Passed to \code{predict()}, e.g. \code{type = "predict"} for a
@@ -685,8 +687,8 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
       blk <- grid[idx, , drop = FALSE]
 
       got_pred <- FALSE
-      if (se_ok && inherits(object, "gwr_fit")) {
-        # A GWR has no draws; its predict() gives the standard error itself.
+      if (se_ok && inherits(object, c("gwr_fit", "gam_fit"))) {
+        # Neither has draws; their predict() gives the standard error itself.
         d <- stats::predict(object, newdata = blk, se.fit = TRUE, ...)
         preds_vec[idx] <- d$fit
         se_vec[idx]    <- d$se.fit
