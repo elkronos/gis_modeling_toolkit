@@ -153,7 +153,9 @@ score well by chance.
 \code{parallel} runs outcomes side by side, each on one thread, and gives
 the same results as a sequential run.  GWR models run afterwards, one at a
 time, for the reason \code{\link{cv_gwr}()} does not run its folds in
-parallel.  Windows runs everything in sequence.
+parallel.  So do Bayesian models: Stan's compiler for \pkg{rstan} can crash
+in a parallel worker.  Their chains can run in parallel instead, with
+\code{model_args = list(Bayesian = list(cores = 4))}.  Windows runs everything in sequence.
 }
 
 \examples{

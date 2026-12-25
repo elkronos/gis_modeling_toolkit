@@ -1144,11 +1144,17 @@ residual_morans_i <- function(fit,
       # TRUE/FALSE needed" after a log line reading "row sums range from NA to
       # NA".  The shape, diagonal and row-standardisation are all checked
       # above; finiteness was the one property that was not.
-      if (!all(is.finite(as.numeric(W))))
+      # The stored values only: as.numeric() of a sparse matrix is all n^2 of
+      # them, 1.7 GB at n = 12,000.  A pattern matrix stores none.
+      wv <- if (is.matrix(W)) as.numeric(W)
+            else if (methods::is(W, "sparseMatrix"))
+              if (methods::.hasSlot(W, "x")) as.numeric(W@x) else 1
+            else as.numeric(W)
+      if (!all(is.finite(wv)))
         stop(sprintf(paste0("residual_morans_i(): `weights` holds %d non-finite ",
                             "value(s) (NA, NaN or Inf). Every weight must be a ",
                             "finite number."),
-                     sum(!is.finite(as.numeric(W)))), call. = FALSE)
+                     sum(!is.finite(wv))), call. = FALSE)
       # A non-zero diagonal breaks the null distribution, not just the
       # interpretation.  Every moment formula in this file -- E[I], Var[I]
       # under randomisation, and the regression-residual moments -- assumes
@@ -1657,7 +1663,46 @@ evaluate_insample <- function(fits, newdata = NULL, ...) {
       "hard rows out looks better. Compare them on rows all of them predict, ",
       "or with compare_models_cv()."),
       paste(sprintf("%s: n = %s", out$model, out$n), collapse = ", "))
+  # As many rows, but other ones: the counts agree and the errors still do not
+  # compare.
+  else if (nrow(out) > 1L && .scored_rows_differ(
+             fits[match(out$model, nms)], newdata, out$n[1L], list(...)))
+    .warn_and_log(paste0(
+      "evaluate_insample(): the models are scored on the same number of rows ",
+      "(%s) but not on the same rows, so their errors do not compare. Compare ",
+      "them on rows all of them predict, or with compare_models_cv()."),
+      out$n[1L])
   out
+}
+
+
+#' Were fits with equal row counts scored on different rows?
+#'
+#' On \code{newdata}, whether the fits have predictions for different rows of
+#' it; asked only when some row was left out, since it predicts again.
+#' Without it, whether the fits were trained on different rows.
+#'
+#' @param fits A list of \code{spatial_fit} objects.
+#' @param newdata,predict_args As \code{evaluate_insample()} got them.
+#' @param n The number of rows each was scored on.
+#' @return \code{TRUE} or \code{FALSE}; \code{FALSE} when it cannot be told.
+#' @keywords internal
+#' @noRd
+.scored_rows_differ <- function(fits, newdata, n, predict_args) {
+  if (is.null(newdata)) {
+    rs <- lapply(fits, .fit_rowset)
+    if (any(vapply(rs, is.null, logical(1)))) return(FALSE)
+    return(!all(vapply(rs[-1L], .same_rowset_xy, logical(1), rs[[1L]])))
+  }
+  if (!isTRUE(n < nrow(newdata))) return(FALSE)
+  d <- sf::st_drop_geometry(newdata)
+  scored <- lapply(fits, function(f) tryCatch({
+    y <- suppressWarnings(as.numeric(d[[f$response_var]]))
+    yh <- suppressWarnings(.scored_one_per_row(f, newdata, predict_args)$yhat)
+    which(is.finite(y) & is.finite(yh))
+  }, error = function(e) NULL))
+  if (any(vapply(scored, is.null, logical(1)))) return(FALSE)
+  !all(vapply(scored[-1L], identical, logical(1), scored[[1L]]))
 }
 
 
@@ -1714,7 +1759,8 @@ evaluate_insample <- function(fits, newdata = NULL, ...) {
 #'       the warning says which.}
 #'     \item{\code{convergence_ok}}{\code{TRUE} or \code{FALSE} for a
 #'       Bayesian fit whose convergence was checked (see
-#'       \code{\link{fit_bayesian_spatial_model}}) and \code{NA} otherwise.  A
+#'       \code{\link{fit_bayesian_spatial_model}}) and for a GAM, and
+#'       \code{NA} otherwise.  A
 #'       fit that did not converge is ranked like the others, so it also
 #'       raises a warning.}
 #'     \item{\code{gp_adequacy}}{What the posterior of a Bayesian fit said
@@ -1837,6 +1883,14 @@ compare_models <- function(fits, newdata = NULL, ...) {
                              "or its $info$convergence_diagnostics); its ",
                              "metrics and LOOIC come from an unreliable ",
                              "posterior."), nm)
+    }
+    if (inherits(obj, "gam_fit")) {
+      ok <- isTRUE(obj$info$converged)
+      met_df$convergence_ok[i] <- ok
+      if (!ok)
+        .warn_and_log(paste0("compare_models(): GAM '%s' did not converge; its ",
+                             "metrics come from a fit that should not be ",
+                             "interpreted."), nm)
     }
   }
 
@@ -2453,10 +2507,14 @@ compare_models_cv <- function(
   # on the same 158.  When the row sets differ, every backend that predicted
   # anything is re-scored on the rows all of them predicted (an all-failed
   # backend stays an NA row), and the table as each reported it is kept.
+  # A prediction is a row in a fold: folds may hold a row out more than once
+  # (repeated k-fold), and a model that lost it in one of them still has the
+  # row's ID.
+  pred_key <- function(pr) paste(pr$fold, pr$`..row_id`)
   ids <- lapply(cv_results, function(r) {
     pr <- r$predictions
     if (!is.data.frame(pr) || !nrow(pr)) return(NULL)
-    pr$`..row_id`[is.finite(pr$y) & is.finite(pr$yhat)]
+    pred_key(pr)[is.finite(pr$y) & is.finite(pr$yhat)]
   })
   ids <- ids[lengths(ids) > 0L]
   all_rows <- NULL
@@ -2477,7 +2535,7 @@ compare_models_cv <- function(
         length(common))
       for (nm in names(ids)) {
         pr <- cv_results[[nm]]$predictions
-        re <- .cv_overall_metrics(pr[pr$`..row_id` %in% common, , drop = FALSE],
+        re <- .cv_overall_metrics(pr[pred_key(pr) %in% common, , drop = FALSE],
                                   metrics)
         for (cn in names(re)) comparison_rows[[lab[[nm]]]][[cn]] <- re[[cn]]
       }

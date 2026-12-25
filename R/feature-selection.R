@@ -1032,6 +1032,11 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
   # predicted on the estimation half, which the sweep never saw.
   score_holdout <- NA_real_
   if (!is.null(holdout_sf) && length(selected) > 0L) {
+    # Seeded as the folds of the sweep are: a learner that draws from R's
+    # stream gave another hold-out score at every call, and moved the
+    # caller's stream on.
+    end_seed <- .with_seed(seed)
+    on.exit(end_seed(), add = TRUE)
     score_holdout <- tryCatch({
       fit <- fit_fn(train_sf, selected)
       # Scored against `response_var`, as each fold of the sweep is

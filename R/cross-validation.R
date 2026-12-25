@@ -144,8 +144,16 @@
                    fold_ids[j], length(ov),
                    paste(utils::head(format(ov), 3L), collapse = ", ")),
            call. = FALSE)
-    ent <- c(f$train, f$test)
-    unknown_ids[[j]] <- ent[is.na(match(ent, keep_idx))]
+    # Matched one by one: c() of a character and a factor vector turns the
+    # factor into its integer codes, and every row read as unknown.  As text
+    # an ID is the same whichever type held it ("%.15g": as.character(1e5) is
+    # "1e+05" and as.character(100000L) is not).
+    not_in_data <- function(ids) {
+      out <- ids[is.na(match(ids, keep_idx))]
+      if (is.numeric(out) && !is.object(out)) sprintf("%.15g", as.numeric(out))
+      else as.character(out)
+    }
+    unknown_ids[[j]] <- c(not_in_data(f$train), not_in_data(f$test))
   }
   unknown_total <- length(unique(unlist(unknown_ids, use.names = FALSE)))
   if (unknown_total > 0L)
@@ -4097,7 +4105,20 @@ estimate_sac_range <- function(points_sf, response_var,
       # the starting ranges of a layer under 1 km across in km, and not in
       # metres.  At least 30 locations reach here, so it is positive.
       extent <- max(diff(range(xy[, 1L])), diff(range(xy[, 2L])))
-      reml_fit <- .reml_trend(mf, fml, extent = extent, max_n = reml_max_n,
+      # A level no row holds is a column of zeros in the design below, and
+      # gls() gives it no coefficient.
+      mf <- droplevels(mf)
+      # gls() parses the variables' names, and stops on one that is not
+      # syntactic ("resp 1"), so it is given plain names in that case.  The
+      # columns of its design come in the same order.
+      mf_fit <- mf; fml_fit <- fml
+      vn <- c(response_var, predictor_vars)
+      if (any(vn != make.names(vn))) {
+        plain <- sprintf(".sac_v%d", seq_along(vn))
+        names(mf_fit)[seq_along(vn)] <- plain
+        fml_fit <- stats::reformulate(plain[-1L], as.name(plain[1L]))
+      }
+      reml_fit <- .reml_trend(mf_fit, fml_fit, extent = extent, max_n = reml_max_n,
                               seed = seed)
       reml_unfitted <- if (is.list(reml_fit)) reml_fit[["unfitted"]] else NULL
       if (!is.null(reml_unfitted)) reml_fit <- NULL
@@ -4123,6 +4144,11 @@ estimate_sac_range <- function(points_sf, response_var,
                          "the 30 it needs"),
                   nrow(mf), if (nrow(mf) == 1L) "" else "s", n_loc,
                   if (n_loc == 1L) "" else "s")
+        else if (isTRUE(tryCatch({
+          Xr <- stats::model.matrix(fml_fit, mf_fit)
+          qr(Xr)$rank < ncol(Xr)
+        }, error = function(e) FALSE)))
+          "could not be fitted (a predictor is a combination of the others)"
         else "did not converge"
         .warn_and_log(paste0("estimate_sac_range(): the REML detrending on %s ",
                              "%s; falling back to OLS ",
@@ -4131,7 +4157,9 @@ estimate_sac_range <- function(points_sf, response_var,
                       paste(predictor_vars, collapse = " + "), why)
       } else {
         X <- try(stats::model.matrix(fml, mf), silent = TRUE)
-        b <- if (inherits(X, "try-error")) NA_real_ else reml_fit$beta[colnames(X)]
+        b <- if (inherits(X, "try-error")) NA_real_ else
+          stats::setNames(reml_fit$beta[colnames(stats::model.matrix(fml_fit, mf_fit))],
+                          colnames(X))
         if (inherits(X, "try-error") || anyNA(b) || nrow(X) != n) {
           .warn_and_log("estimate_sac_range(): the REML trend coefficients do not match the design; falling back to OLS detrending.")
           reml_fit <- NULL
@@ -8465,13 +8493,18 @@ make_folds <- function(points_sf, k,
     # The rounding of the coordinates as given, in the units of the frame,
     # for the ties of the k-means step (.tie_note()).
     rnd <- if (use_ward) NULL else .tie_rounding(xy, scale = fr$scale)
+    # The ties that are left go by the order of the points, so the points are
+    # sorted for the clustering and the clusters do not depend on the order of
+    # the rows.
+    by_xy <- order(z[, 1L], z[, 2L], xy[, 1L], xy[, 2L])
+    z     <- z[by_xy, , drop = FALSE]
     if (use_ward) {
       tree <- stats::hclust(stats::dist(z), method = "ward.D2")
       groups <- NULL; n_groups <- n
     } else {
       # Too many points for the n by n distance matrix: k-means reduces them
       # to at most `ward_max` groups and Ward's method carries on from those.
-      z_u    <- z[distinct, , drop = FALSE]
+      z_u    <- z[distinct[by_xy], , drop = FALSE]
       groups <- .knndm_kmeans(z, z_u, min(ward_max, nrow(z_u) - 1L), use_fnn, rnd = rnd)
       n_groups <- max(groups)
       tree <- if (n_groups >= 2L) .ward_from_groups(z, groups) else NULL
@@ -8482,6 +8515,7 @@ make_folds <- function(points_sf, k,
               stats::cutree(tree, k = q)[groups]
             # More clusters than groups: k-means at that count.
             else .knndm_kmeans(z, z_u, q, use_fnn, rnd = rnd)
+      cl[by_xy] <- cl
       sizes <- tabulate(cl)
       if (length(sizes) < k) {
         cand[[length(cand) + 1L]] <- one("clusters", length(sizes), integer(0),
@@ -9143,7 +9177,9 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
        n_unknown_ids = attr(remapped_folds, "n_unknown_ids"),
        n_dropped = as.integer(.get_row_record(dat_sf, "dropped")$n %||% 0L),
        formula = paste(trimws(deparse(
-         stats::reformulate(predictor_vars, response_var))), collapse = " "),
+         # An intercept-only model: reformulate() refuses an empty set of terms.
+         stats::reformulate(if (length(predictor_vars)) predictor_vars else "1",
+                            response_var))), collapse = " "),
        adaptive = adaptive)
 }
 
@@ -9201,7 +9237,10 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
 #'   compiles its own Stan model, and one compilation can take several GB, so
 #'   `parallel = n` runs `n` of them at once.  A compiler killed for lack of
 #'   memory fails its fold with \pkg{rstan}'s `"invalid connection"` error,
-#'   which `fold_status` records; use fewer cores if you see it.
+#'   which `fold_status` records; use fewer cores if you see it.  With the
+#'   \pkg{rstan} backend the folds run one at a time, with a warning, once
+#'   \pkg{rstan} is loaded in the session (by an earlier Bayesian fit, say):
+#'   its compiler crashes in forked workers.
 #' @param metrics Optional scoring function of your own, a
 #'   `function(y, yhat)` returning a named numeric vector; its names become
 #'   columns of `fold_metrics` (per fold) and `overall` (pooled) beside the
@@ -9373,6 +9412,22 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
                    predictor_vars = predictor_vars), fold_fit_args))
   }
 
+  # rstan's compiler runs in a V8 engine set up when rstan is loaded, and that
+  # engine does not survive a fork: with rstan loaded, every forked fold
+  # crashed.  Workers that load rstan themselves are not affected.
+  if (isNamespaceLoaded("rstan") &&
+      suppressMessages(.resolve_n_cores(parallel)) > 1L &&
+      !identical(tryCatch(.resolve_stan_backend(fit_args$backend %||% "auto"),
+                          error = function(e) "rstan"), "cmdstanr")) {
+    .warn_and_log(paste0(
+      "cv_bayes(): package 'rstan' is already loaded in this session, and its ",
+      "compiler crashes in forked workers, so the folds are fitted one at a ",
+      "time. For parallel folds, call cv_bayes() in a fresh session, or use ",
+      "fit_args = list(backend = \"cmdstanr\"); fit_args = list(cores = ) runs ",
+      "the chains of each fit in parallel."))
+    parallel <- FALSE
+  }
+
   # Extra per-fold info: gp_k, CRPS, predictive coverage
   fold_info_fn <- function(fit_obj, test_sf, y_true, y_hat) {
     extras <- list(
@@ -9425,7 +9480,18 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
         # form (see .crps_energy()).  In a try of their own, so that one
         # failure here -- quantile() refuses a draw matrix holding an NA --
         # costs these columns and not gp_k, n_draws and yhat_sd with them.
+        # A held-out row the fit cannot predict (a factor level it was not
+        # trained on) is a column of NA draws.  It is left out here, as the
+        # pooled scores leave it out: kept, it made quantile() refuse the
+        # matrix, and the whole fold dropped out of the pooled coverage.
         scores <- try({
+          if (ncol(ppred_draws) == length(y_true)) {
+            drawn <- colSums(!is.na(ppred_draws)) > 0
+            if (any(drawn) && !all(drawn)) {
+              ppred_draws <- ppred_draws[, drawn, drop = FALSE]
+              y_true      <- y_true[drawn]
+            }
+          }
           cov <- vapply(cov_lv, function(cl) {
             alpha <- (1 - cl) / 2
             lwr <- apply(ppred_draws, 2L, stats::quantile, probs = alpha)
@@ -9528,7 +9594,9 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
        n_unknown_ids = attr(remapped_folds, "n_unknown_ids"),
        n_dropped = as.integer(.get_row_record(dat_sf, "dropped")$n %||% 0L),
        formula = paste(trimws(deparse(
-         stats::reformulate(predictor_vars, response_var))), collapse = " "),
+         # An intercept-only model: reformulate() refuses an empty set of terms.
+         stats::reformulate(if (length(predictor_vars)) predictor_vars else "1",
+                            response_var))), collapse = " "),
        # Weighted by each fold's n_pred.  Per-fold coverage and CRPS are
        # themselves means over that fold's test rows, so an unweighted mean
        # across folds is NOT the pooled quantity as soon as fold sizes differ

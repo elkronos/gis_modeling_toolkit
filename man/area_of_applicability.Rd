@@ -80,8 +80,10 @@ was fitted from, may name rows that \code{prep_model_data()} removed
 they are dropped from the folds, and a label vector with one entry per
 row of that layer loses theirs. Also
 as in \code{cv_*()}, a \code{make_folds()} result built on other data
-(another layer, or these rows in another order) is refused.  That check
-is skipped when the folds were built on polygons and the training data
+(another layer, or these rows in another order) is refused.
+Every training row has to be in one test fold, so folds that
+\code{make_folds(max_test = )} thinned are refused here. The check of the
+layer is skipped when the folds were built on polygons and the training data
 are the points a fit reduced them to.}
 
 \item{threshold}{Optional numeric override for the DI threshold of the

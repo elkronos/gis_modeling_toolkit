@@ -284,8 +284,8 @@
 #'   their number is not the record's count. [build_tessellation()] and
 #'   [assign_features_to_polygons()] hand the record on, and
 #'   [summarize_by_cell()] checks its result against it. A count given as a
-#'   number, or read off a profile without an estimate by `cp` or `elbow`,
-#'   has no record.
+#'   number, or read off a profile without an estimate by `elbow`, has no
+#'   record.
 #' @family cell building
 #' @examples
 #' library(sf)

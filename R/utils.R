@@ -63,7 +63,8 @@
 #' @keywords internal
 #' @noRd
 .transform_or_stamp <- function(x, crs, what = "input", caller = "spatialkit",
-                                geo_remedy = NULL, lat_max = 90) {
+                                geo_remedy = NULL, lat_max = 90,
+                                points = NULL) {
   if (is.null(crs)) return(x)
   # An NA target means "leave the coordinates in whatever space they are in":
   # build_tessellation() passes it for CRS-less points that the lon/lat
@@ -90,6 +91,7 @@
         caller, what, ll$bb[["xmin"]], ll$bb[["xmax"]],
         ll$bb[["ymin"]], ll$bb[["ymax"]])
       x0 <- sf::st_set_crs(x, 4326)
+      if (identical(what, "boundary")) x0 <- .follow_edges(x0, crs, points)
       out <- .transform_keep_unlocated(x0, crs)
       .warn_rows_unplaced(x0, out, caller = caller, arg = what, remedy = .UNPLACED_REMEDY)
       return(out)
@@ -136,6 +138,7 @@
   # or without the vertices it cannot place, and a warning of class
   # "spatialkit_rows_unplaced" names it in the caller's words: a ring with
   # a vertex at latitude 95 lost that vertex in silence.
+  if (identical(what, "boundary")) x <- .follow_edges(x, crs, points)
   out <- .transform_keep_unlocated(x, crs)
   .warn_rows_unplaced(x, out, caller = caller, arg = what, remedy = .UNPLACED_REMEDY)
   out
@@ -209,7 +212,11 @@
   if (!inherits(g, "sfc_GEOMETRY") || length(g) == 0L) return(x)
   types <- unique(as.character(sf::st_geometry_type(g, by_geometry = TRUE)))
   if (length(types) != 1L || !types %in% c("POINT", "MULTIPOINT")) return(x)
-  g <- sf::st_cast(g, types)
+  # st_sfc() works the class out of the geometries.  st_cast() reads the
+  # column's type first, and stops on this class with sf 1.0-15.
+  pts <- unclass(g)
+  attributes(pts) <- NULL
+  g <- sf::st_sfc(pts, crs = sf::st_crs(g), precision = sf::st_precision(g))
   if (!is_sf) return(g)
   sf::st_geometry(x) <- g
   x
@@ -352,6 +359,85 @@
 }
 
 
+#' Add vertices along the long edges of a lon/lat boundary
+#'
+#' A move to another CRS carries the vertices only, and the edges between
+#' them become chords.  A lon/lat rectangle round the continental US lost
+#' the ground between its parallels and those chords, about 6% of its area,
+#' and the points on it had no cell.  The edges of a boundary are read as
+#' straight in degrees, as \code{.cover_follow()} reads a cover's: each one
+#' longer than a 200th of the layer's extent gets vertices along it.  They
+#' are computed from the edge's lower end whichever way the ring runs, so
+#' two polygons that share an edge still share it exactly.
+#'
+#' A row written across longitude 180 (from 179.5 to -179.5) has edges that
+#' run the short way round, and is left as it is.  The same vertices can
+#' also be read as a box nearly round the globe; it is read so when it has no
+#' width the short way (-180 to 180), or when more of \code{points} lie on
+#' it that way than the other.
+#'
+#' @param g An sf or sfc object.
+#' @param crs The CRS it is about to be moved to.
+#' @param points Optional layer the boundary goes with, in any CRS.
+#' @return \code{g} with vertices added; as it came when it is not in
+#'   degrees, or \code{crs} is.
+#' @keywords internal
+#' @noRd
+.follow_edges <- function(g, crs, points = NULL) {
+  geom <- sf::st_geometry(g)
+  if (!length(geom) || !.is_longlat(geom) || .is_geographic_crs(crs)) return(g)
+  poly <- as.character(sf::st_geometry_type(geom)) %in% c("POLYGON", "MULTIPOLYGON")
+  # A row with a coordinate that is no location is emptied by the move.
+  poly <- poly & !sf::st_is_empty(.drop_empty_parts(geom)) & !.unlocated_features(geom)
+  # Nor is a latitude beyond 90: such a row stays as given for the warning
+  # about it.
+  poly <- poly & !.beyond_pole_features(geom)
+  across <- .across_180(geom)
+  if (length(across$rows)) {
+    lon <- if (is.null(points)) numeric(0) else tryCatch({
+      p <- sf::st_geometry(points)
+      if (!.is_longlat(p)) p <- sf::st_transform(p, 4326)
+      .vertex_coords(p)[, 1L]
+    }, error = function(e) numeric(0))
+    lon <- lon[is.finite(lon)]
+    wide <- vapply(seq_along(across$rows), function(k) {
+      short <- range(.vertex_coords(across$unwrapped[k])[, 1L])
+      if (short[2L] - short[1L] <= 1e-9) return(TRUE)
+      long <- range(.vertex_coords(geom[across$rows[k]])[, 1L])
+      on <- function(r) sum((lon - r[1L]) %% 360 <= r[2L] - r[1L])
+      on(long) > on(short)
+    }, logical(1))
+    poly[across$rows[!wide]] <- FALSE
+  }
+  if (!any(poly)) return(g)
+  bb   <- sf::st_bbox(sf::st_set_crs(geom[poly], NA))
+  step <- max(bb[["xmax"]] - bb[["xmin"]], bb[["ymax"]] - bb[["ymin"]]) / 200
+  if (!is.finite(step) || step <= 0) return(g)
+  ring <- function(m) {
+    if (is.list(m)) return(structure(lapply(unclass(m), ring), class = class(m)))
+    k <- nrow(m)
+    if (k < 2L) return(m)
+    # All columns: a Z or M is interpolated with the longitude and latitude.
+    a <- m[-k, , drop = FALSE]; b <- m[-1L, , drop = FALSE]
+    n <- pmax(1, ceiling(sqrt(rowSums((b - a)[, 1:2, drop = FALSE]^2)) / step))
+    if (all(n == 1)) return(m)
+    i    <- rep.int(seq_along(n), n)
+    j    <- sequence(n) - 1
+    flip <- a[, 1L] > b[, 1L] | (a[, 1L] == b[, 1L] & a[, 2L] > b[, 2L])
+    lo   <- a; lo[flip, ] <- b[flip, ]
+    hi   <- b; hi[flip, ] <- a[flip, ]
+    s    <- ifelse(flip[i], n[i] - j, j) / n[i]
+    xy   <- lo[i, , drop = FALSE] + (hi - lo)[i, , drop = FALSE] * s
+    xy[j == 0, ] <- a                       # the vertices given, to the bit
+    rbind(xy, m[k, , drop = FALSE], deparse.level = 0)
+  }
+  poly <- which(poly)
+  geom[poly] <- sf::st_sfc(lapply(unclass(geom[poly]), ring), crs = sf::st_crs(geom))
+  if (inherits(g, "sf")) sf::st_geometry(g) <- geom else g <- geom
+  g
+}
+
+
 #' Align the CRS of `a` to match `b` (transform if both defined & differ)
 #'
 #' A row of `a` with a coordinate that is not finite or lies beyond 1e150
@@ -380,6 +466,7 @@
   if (sf::st_crs(a) == sf::st_crs(b)) return(a)
   # A row with a coordinate that is not finite or lies beyond 1e150 comes
   # back empty (.transform_keep_unlocated()), not as the rest of the feature.
+  if (identical(arg, "boundary")) a <- .follow_edges(a, sf::st_crs(b), b)
   out <- .transform_keep_unlocated(a, sf::st_crs(b))
   .warn_rows_unplaced(a, out, caller = caller, arg = arg, label = label,
                       remedy = .UNPLACED_REMEDY)

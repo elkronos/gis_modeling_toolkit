@@ -47,7 +47,10 @@
                    format(n_cells, big.mark = ",", scientific = FALSE),
                    format(.surface_max_cells, big.mark = ",",
                           scientific = FALSE)), call. = FALSE)
-    cell_size <- sqrt((w * h) / n_cells)
+    # An extent narrower than such a cell gets one row of `n_cells` cells: the
+    # rounding up to a whole cell across it asked for 101,092 cells on a
+    # 100 km transect 0.1 m wide, and for 1e9 on one as wide as rounding.
+    cell_size <- max(sqrt((w * h) / n_cells), max(w, h) / n_cells)
   }
   if (!is.numeric(cell_size) || length(cell_size) != 1L ||
       !is.finite(cell_size) || cell_size <= 0)
@@ -61,7 +64,8 @@
   # names the CRS units in its message; this builder is the sibling that did
   # not.
   # A size derived from `n_cells`, which is checked above, can pass the limit
-  # only by the rounding up of each axis.
+  # only by the rounding up of each axis: at most one cell more on each, on
+  # sides of at least one cell and, on the longer, no more than `n_cells`.
   n_est <- max(1, ceiling(w / cell_size)) * max(1, ceiling(h / cell_size))
   if (!derived && is.finite(n_est) && n_est > .surface_max_cells) {
     unit_lbl <- tryCatch({
@@ -593,7 +597,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     bnd <- if (is.null(.crs_or_null(target_crs)))
       ensure_projected(bnd)
     else .transform_or_stamp(bnd, target_crs, what = "boundary",
-                             caller = "predict_surface")
+                             caller = "predict_surface", points = train)
     keep <- lengths(sf::st_intersects(grid_xy(), bnd)) > 0L
     grid <- grid[keep, , drop = FALSE]
     if (nrow(grid) == 0L)
@@ -680,11 +684,29 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
   # Predicting in chunks would pass on one warning per chunk; collected here,
   # each class is raised once with the totals over the grid.  Other backends
   # signal neither class, so for them this only evaluates the loop.
+  #
+  # predict() on a GAM or a Bayesian model warns about the rows with a level
+  # the model was not fitted with.  Those are set to NA here, with one warning
+  # for the grid; the surface returned keeps the values as supplied.
+  todo <- grid
+  if (inherits(object, c("gam_fit", "bayesian_fit"))) {
+    lv_chk <- .bayes_unseen_levels(object, todo)
+    if (any(lv_chk$unseen)) {
+      for (cn in names(lv_chk$bad)) todo[[cn]][lv_chk$bad[[cn]]] <- NA
+      .warn_classed(
+        "spatialkit_new_levels",
+        paste0("predict_surface(): %d of %d location(s) carry a level the ",
+               "model was not fitted with (%s). Their predictions are NA; the ",
+               "other %d are predicted as usual."),
+        sum(lv_chk$unseen), n, paste(lv_chk$named, collapse = "; "),
+        n - sum(lv_chk$unseen))
+    }
+  }
   .gwr_tally_predict_warnings({
     for (s in starts) {
       e   <- min(s + chunk_size - 1L, n)
       idx <- s:e
-      blk <- grid[idx, , drop = FALSE]
+      blk <- todo[idx, , drop = FALSE]
 
       got_pred <- FALSE
       if (se_ok && inherits(object, c("gwr_fit", "gam_fit"))) {

@@ -83,7 +83,9 @@ test_that("a layer larger than sample_n is bounded, judged and scored on all its
                    b[c("floor", "ceiling", "supported", "n")])
   # Reliability is for cells holding the layer's points, not the subsample's.
   vm  <- attr(sac, "variogram_model")
-  cf  <- spatialkit:::.vgm_correlation_fn(vm)
+  # The formula has the nugget in a term of its own, so r(h) without it.
+  a   <- vm$range[as.character(vm$model) == "Exp"]
+  cf  <- function(h) exp(-h / a)
   # The domain term over the hull the area is measured on (review round 2).
   hull <- sf::st_convex_hull(sf::st_union(sf::st_geometry(pts)))
   rbV <- spatialkit:::.rbar_domain(cf, hull, b$area)

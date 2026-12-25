@@ -6,10 +6,20 @@
 # fit_rf_model(include_coords = TRUE).
 .gam_xy_names <- c("..x", "..y")
 
-# From this many rows the fit goes to mgcv::bam(discrete = TRUE), which gives
-# the same model in a fraction of the time; below it gam() is quick and its
-# REML is exact.
+# From this many rows the fit goes to mgcv::bam() on rounded covariates, which
+# is much faster; below it gam() is quick and its REML is exact.
 .GAM_BAM_MIN <- 2000L
+
+# The values bam() rounds a covariate to, at most.  Its own default is 1,000
+# even steps over the range, and most of a skewed predictor (a log-normal
+# income or distance) falls in a few of them: at 2,500 rows the error of its
+# curve was 46% above gam()'s, and with 10,000 steps the same as gam()'s, in
+# the same time.
+.GAM_DISCRETE <- 10000
+
+# A numeric predictor whose centre is more than this many times its range is
+# taken about its centre.
+.GAM_OFFSET_RATIO <- 1000
 
 # Family names accepted as text.  Each entry builds a new object: mgcv keeps
 # the estimated extra parameters (the theta of nb(), the power of tw()) in an
@@ -121,6 +131,22 @@
                         "and use family = \"binomial\"; for more categories ",
                         "use fit_bayesian_spatial_model()."),
                  response_var, class(y)[1L], family$family[1L]), call. = FALSE)
+  # mgcv::betar() moves such values to the bound and fits those.
+  if (startsWith(family$family[1L], "Beta regression") &&
+      any(y < 0 | y > 1, na.rm = TRUE))
+    stop(sprintf(paste0("fit_gam_model(): response '%s' has values outside 0 to ",
+                        "1 (%s to %s), which the beta family cannot model. ",
+                        "Divide a percentage by 100, or use family = \"gamma\" ",
+                        "or \"tweedie\" for a rate that can pass 1."),
+                 response_var, format(min(y, na.rm = TRUE), digits = 4),
+                 format(max(y, na.rm = TRUE), digits = 4)), call. = FALSE)
+  # mgcv squares the values and stops with "infinite or missing values in 'x'".
+  size <- suppressWarnings(max(abs(y - mean(y)), na.rm = TRUE))
+  if (size > 0 && (size > 1e75 || size < 1e-75))
+    stop(sprintf(paste0("fit_gam_model(): response '%s' varies by about %s, a ",
+                        "scale mgcv cannot work in. Fit it in another unit, ",
+                        "for example divided by its standard deviation."),
+                 response_var, format(size, digits = 2)), call. = FALSE)
   if (length(unique(y)) < 2L)
     stop(sprintf(paste0("fit_gam_model(): response '%s' has fewer than two ",
                         "distinct values in the %d usable row(s); there is ",
@@ -140,10 +166,11 @@
 #' @param predictor_vars Character vector.
 #' @param xy List with \code{centre} (two numbers) and \code{scale}.
 #' @param levels As \code{.bayes_predictor_levels()} returns.
+#' @param centres As \code{.gam_centres()} returns.
 #' @return A data.frame.
 #' @keywords internal
 #' @noRd
-.gam_frame <- function(data_sf, predictor_vars, xy, levels) {
+.gam_frame <- function(data_sf, predictor_vars, xy, levels, centres = NULL) {
   df <- as.data.frame(sf::st_drop_geometry(data_sf))[, predictor_vars, drop = FALSE]
   for (cn in predictor_vars) {
     lv <- levels[[cn]]
@@ -151,10 +178,37 @@
                 else factor(as.character(df[[cn]]), levels = lv$levels,
                             ordered = isTRUE(lv$ordered))
   }
+  for (cn in names(centres)) df[[cn]] <- df[[cn]] - centres[[cn]]
   crd <- sf::st_coordinates(data_sf)
   df[["..x"]] <- (crd[, 1L] - xy$centre[1L]) / xy$scale
   df[["..y"]] <- (crd[, 2L] - xy$centre[2L]) / xy$scale
   df
+}
+
+
+#' Centres of the numeric predictors at a large offset
+#'
+#' mgcv drops a column that is collinear with the ones before it to rounding,
+#' and beside a predictor whose offset is some million times its spread (a
+#' date-time over 20 minutes) that was the intercept: the slope then stood in
+#' for it and came out as zero, with nothing said.  Such a predictor is taken
+#' about the middle of its range, which changes the intercept alone;
+#' \code{coef()} gives the intercept of the predictor as supplied.
+#'
+#' @param df The model frame as \code{.gam_frame()} builds it.
+#' @param vars The numeric predictors.
+#' @return A named numeric vector; \code{NULL} when no predictor needs it.
+#' @keywords internal
+#' @noRd
+.gam_centres <- function(df, vars) {
+  mid <- vapply(vars, function(cn) {
+    r <- range(df[[cn]])
+    m <- r[1L] + (r[2L] - r[1L]) / 2
+    if (is.finite(m) && r[2L] > r[1L] && abs(m) > .GAM_OFFSET_RATIO * (r[2L] - r[1L]))
+      m else NA_real_
+  }, numeric(1))
+  mid <- mid[!is.na(mid)]
+  if (length(mid)) mid else NULL
 }
 
 
@@ -177,13 +231,13 @@
 #' centred and divided by one common scale before fitting.
 #'
 #' Below 2000 rows the model is fitted with \code{mgcv::gam()}, and from 2000
-#' with \code{mgcv::bam(discrete = TRUE)}, which rounds the covariates to a
-#' fine grid to save time (Wood et al. 2017).  \code{engine} overrides this.
+#' with \code{mgcv::bam()}, which rounds each covariate to a grid of at most
+#' 10,000 values to save time (Wood et al. 2017).  \code{engine} overrides this.
 #'
 #' @section Size of the spatial basis:
 #' \code{spatial_k} is an upper limit on how detailed the surface can be; the
 #' penalty decides how much of it is used.  \code{NULL} takes a third of the
-#' distinct locations, at most 100.  When the surface uses more than 90
+#' distinct locations, at least 4 and at most 100.  When the surface uses more than 90
 #' percent of the limit, a line in the log says so: refit with a larger
 #' \code{spatial_k}.  \code{\link{residual_morans_i}()} shows whether the
 #' residuals still hold spatial structure.
@@ -236,7 +290,9 @@
 #'   \code{spatial_edf} (the effective degrees of freedom the surface uses,
 #'   at most \code{spatial_k - 1}), \code{deviance_explained},
 #'   \code{converged}, \code{coord_centre} and \code{coord_scale},
-#'   \code{predictor_levels} and \code{n_dropped}.
+#'   \code{predictor_levels}, \code{predictor_centre} (the values taken off
+#'   predictors with a large offset before fitting; \code{$engine} holds the
+#'   coefficients of the centred ones) and \code{n_dropped}.
 #'
 #' @references
 #' Wood, S. N. (2011). Fast stable restricted maximum likelihood and marginal
@@ -309,7 +365,8 @@ fit_gam_model <- function(data_sf, response_var, predictor_vars,
   # Before the preparation, which would report the type less usefully.
   if (response_var[1L] %in% names(data_sf)) {
     y0 <- sf::st_drop_geometry(data_sf)[[response_var[1L]]]
-    if (!is.null(y0) && !all(is.na(y0)))
+    # prep_model_data() says what to do with a `units` column.
+    if (!is.null(y0) && !inherits(y0, "units") && !all(is.na(y0)))
       .gam_response(y0[!is.na(y0)], response_var, family)
   }
   dat <- if (isTRUE(.already_prepped)) data_sf else
@@ -329,6 +386,8 @@ fit_gam_model <- function(data_sf, response_var, predictor_vars,
              scale  = if (span > 0) span else 1)
   levels <- .bayes_predictor_levels(df0, predictor_vars)
   df <- .gam_frame(dat, predictor_vars, xy, levels)
+  centres <- .gam_centres(df, setdiff(predictor_vars, names(levels)))
+  for (cn in names(centres)) df[[cn]] <- df[[cn]] - centres[[cn]]
 
   one_lv <- names(levels)[vapply(levels, function(l) length(l$levels) < 2L,
                                  logical(1))]
@@ -359,7 +418,7 @@ fit_gam_model <- function(data_sf, response_var, predictor_vars,
 
   room <- min(n_loc, n - p)
   if (is.null(spatial_k)) {
-    spatial_k <- as.integer(min(100L, n_loc %/% 3L, room))
+    spatial_k <- as.integer(min(100L, max(4L, n_loc %/% 3L), room))
     if (spatial_k < 4L)
       stop(sprintf(paste0("fit_gam_model(): %d row(s) at %d distinct location(s) ",
                           "are too few for a spatial surface beside %d other ",
@@ -372,6 +431,14 @@ fit_gam_model <- function(data_sf, response_var, predictor_vars,
          call. = FALSE)
   }
   spatial_k <- as.integer(spatial_k)
+  # One coordinate the same everywhere: mgcv stopped with "NA/NaN/Inf in
+  # foreign function call (arg 1)".  A line at any other angle is fitted.
+  if (any(rng[2L, ] == rng[1L, ]))
+    stop("fit_gam_model(): the locations share one ",
+         if (rng[2L, 1L] == rng[1L, 1L]) "x" else "y", " coordinate, so there ",
+         "is no surface over two coordinates to fit. Use fit_gwr_model(), or ",
+         "mgcv::gam() with the distance along the line as a smooth term.",
+         call. = FALSE)
 
   # env = globalenv(): a formula carries its environment into saveRDS(), and
   # this frame holds the data.  mgcv finds s() in its own namespace.
@@ -390,7 +457,7 @@ fit_gam_model <- function(data_sf, response_var, predictor_vars,
   fit <- tryCatch(
     if (engine == "bam")
       mgcv::bam(fml, data = df, family = family, method = "fREML",
-                discrete = TRUE, nthreads = threads, ...)
+                discrete = .GAM_DISCRETE, nthreads = threads, ...)
     else
       mgcv::gam(fml, data = df, family = family, method = "REML", ...),
     error = function(e)
@@ -424,6 +491,7 @@ fit_gam_model <- function(data_sf, response_var, predictor_vars,
       coord_centre       = xy$centre,
       coord_scale        = xy$scale,
       predictor_levels   = levels,
+      predictor_centre   = centres,
       n_dropped          = n_dropped
     )
   )
@@ -552,7 +620,7 @@ predict.gam_fit <- function(object, newdata = NULL,
   df <- .gam_frame(newdata, object$predictor_vars,
                    list(centre = object$info$coord_centre,
                         scale  = object$info$coord_scale),
-                   object$info$predictor_levels)
+                   object$info$predictor_levels, object$info$predictor_centre)
   # discrete = FALSE for a bam(): the default rounds the covariates of the
   # rows in the call, so a prediction depended on which rows shared it, and
   # predict_surface() on its chunk_size.
@@ -590,7 +658,21 @@ residuals.gam_fit <- function(object, ...) {
 coef.gam_fit <- function(object, ...) {
   if (!requireNamespace("mgcv", quietly = TRUE))
     stop("coef.gam_fit(): package 'mgcv' is required.", call. = FALSE)
-  summary(object$engine, re.test = FALSE)$p.table
+  sm  <- summary(object$engine, re.test = FALSE)
+  tab <- sm$p.table
+  cen <- object$info$predictor_centre
+  cen <- cen[intersect(names(cen), rownames(tab))]
+  if (length(cen) && "(Intercept)" %in% rownames(tab)) {
+    # The intercept where the predictors as supplied are zero.
+    w   <- c(1, -cen)
+    at  <- c("(Intercept)", names(cen))
+    est <- sum(w * tab[at, 1L])
+    se  <- sqrt(max(0, drop(w %*% stats::vcov(object$engine)[at, at] %*% w)))
+    z   <- est / se
+    df  <- if (isTRUE(startsWith(colnames(tab)[3L], "t"))) sm$residual.df else Inf
+    tab["(Intercept)", ] <- c(est, se, z, 2 * stats::pt(-abs(z), df))
+  }
+  tab
 }
 
 

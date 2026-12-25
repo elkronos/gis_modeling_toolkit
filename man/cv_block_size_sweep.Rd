@@ -73,7 +73,8 @@ estimate when \code{sac} is \code{NULL}.  Default 123.}
 \item{...}{For \code{cv_block_size_sweep()}, passed to \code{\link[=cv_spatial]{cv_spatial()}} at every
 size (\code{predict_args}, \code{p}, \code{parallel}, \code{metrics}, ...); \code{block_size},
 \code{folds}, \code{k}, \code{seed} and \code{auto_range} are set here and cannot be passed.
-Ignored by \code{plot()}.}
+\code{boundary} and \code{pointize} shape the folds too, as they do in
+\code{\link[=cv_spatial]{cv_spatial()}}.  Ignored by \code{plot()}.}
 
 \item{x}{A \code{block_size_sweep}, for \code{plot()}.}
 }

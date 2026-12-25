@@ -35,7 +35,8 @@ different responses (a transformed response on the same rows), and
 the warning says which.}
 \item{\code{convergence_ok}}{\code{TRUE} or \code{FALSE} for a
 Bayesian fit whose convergence was checked (see
-\code{\link{fit_bayesian_spatial_model}}) and \code{NA} otherwise.  A
+\code{\link{fit_bayesian_spatial_model}}) and for a GAM, and
+\code{NA} otherwise.  A
 fit that did not converge is ranked like the others, so it also
 raises a warning.}
 \item{\code{gp_adequacy}}{What the posterior of a Bayesian fit said

@@ -57,7 +57,9 @@ A \code{gam_fit} object (inherits from \code{spatial_fit}).
 \code{spatial_edf} (the effective degrees of freedom the surface uses,
 at most \code{spatial_k - 1}), \code{deviance_explained},
 \code{converged}, \code{coord_centre} and \code{coord_scale},
-\code{predictor_levels} and \code{n_dropped}.
+\code{predictor_levels}, \code{predictor_centre} (the values taken off
+predictors with a large offset before fitting; \code{$engine} holds the
+coefficients of the centred ones) and \code{n_dropped}.
 }
 \description{
 Fits a regression with a smooth surface over the coordinates, for a
@@ -78,15 +80,15 @@ is estimated from the data by (fast) REML (Wood 2011).  The coordinates are
 centred and divided by one common scale before fitting.
 
 Below 2000 rows the model is fitted with \code{mgcv::gam()}, and from 2000
-with \code{mgcv::bam(discrete = TRUE)}, which rounds the covariates to a
-fine grid to save time (Wood et al. 2017).  \code{engine} overrides this.
+with \code{mgcv::bam()}, which rounds each covariate to a grid of at most
+10,000 values to save time (Wood et al. 2017).  \code{engine} overrides this.
 }
 
 \section{Size of the spatial basis}{
 
 \code{spatial_k} is an upper limit on how detailed the surface can be; the
 penalty decides how much of it is used.  \code{NULL} takes a third of the
-distinct locations, at most 100.  When the surface uses more than 90
+distinct locations, at least 4 and at most 100.  When the surface uses more than 90
 percent of the limit, a line in the log says so: refit with a larger
 \code{spatial_k}.  \code{\link{residual_morans_i}()} shows whether the
 residuals still hold spatial structure.

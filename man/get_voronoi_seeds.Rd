@@ -236,8 +236,8 @@ seeds that already carry one (\code{sel$seeds}) keep it, marked \code{FALSE} whe
 their number is not the record's count. \code{\link[=build_tessellation]{build_tessellation()}} and
 \code{\link[=assign_features_to_polygons]{assign_features_to_polygons()}} hand the record on, and
 \code{\link[=summarize_by_cell]{summarize_by_cell()}} checks its result against it. A count given as a
-number, or read off a profile without an estimate by \code{cp} or \code{elbow},
-has no record.
+number, or read off a profile without an estimate by \code{elbow}, has no
+record.
 }
 \description{
 Creates an sf POINT layer of seed locations, one per cell of the Voronoi
