@@ -699,7 +699,17 @@ plot.sac_range <- function(x, ...) {
 #'   1e150, or a point that [make_folds()] left out of every fold because it
 #'   is empty or the CRS the folds were built in cannot place it) is not
 #'   drawn, and neither is a row of `boundary` with such a coordinate; one
-#'   warning says how many.
+#'   warning says how many.  Rows are matched to `folds` by a `..row_id`
+#'   column, or by position when there is none, and a layer whose rows sit
+#'   elsewhere than the ones the folds were built from (another layer, or the
+#'   same one re-sorted without `..row_id`) is refused with an error, as
+#'   [fold_separation()] refuses it.  The locations of 64 rows at most, those
+#'   `folds` records, are compared; the same layer in another CRS is drawn.
+#'   They are not compared, and the
+#'   layer is drawn, when the folds were built on polygons and it holds points
+#'   (or the reverse), when only one of the two has a CRS, when a subset with
+#'   `..row_id` holds none of the rows recorded, or when `folds` comes from a
+#'   version that did not record any.
 #' @param boundary Optional polygon layer (sf or sfc) to draw underneath.
 #' @param blocks Logical; draw the block polygons when `folds` carries them.
 #'   Default `TRUE`.
@@ -754,6 +764,15 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
   if (n_assigned == 0L)
     stop("plot_folds(): no points matched the fold assignment; were `folds` ",
          "built from a different layer?", call. = FALSE)
+  # Rows without `..row_id` are numbered by position, so a re-sorted layer, or
+  # another one of the same size, was drawn in the wrong folds with nothing
+  # said.  Refused through the probe make_folds() records, as in
+  # fold_separation(), on the layer as passed.  A subset that carries its
+  # `..row_id` may hold none of the (at most 64) rows probed: nothing can be
+  # compared then, and the IDs place its rows.
+  if (!("..row_id" %in% names(points_sf)) ||
+      any(dat$..row_id %in% folds$params$row_probe$row_id))
+    .check_fold_provenance(folds, points_sf, "plot_folds")
 
   # A row without a location (.unlocated_features(): a coordinate that is
   # not finite or lies beyond 1e150) is left out of `points_sf` and of

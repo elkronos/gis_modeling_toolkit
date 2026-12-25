@@ -832,7 +832,8 @@ print.fold_separation <- function(x, ...) {
 #' Refuse folds built on another layer, as the cv_*() functions do
 #'
 #' \code{.check_fold_probe()} for the fold consumers that are not
-#' \code{cv_*()} (\code{fold_separation()}, \code{kriging_adequacy()}):
+#' \code{cv_*()} (\code{fold_separation()}, \code{kriging_adequacy()},
+#' \code{plot_folds()}):
 #' \code{data_sf} gets \code{..row_id} by position when it has none, as they
 #' match fold entries.  When the probe was taken on POINT geometry and
 #' \code{data_sf} is not, or the reverse, the locations cannot be compared (a

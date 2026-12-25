@@ -15,7 +15,17 @@ row without a location (a coordinate that is not finite or lies beyond
 1e150, or a point that \code{\link[=make_folds]{make_folds()}} left out of every fold because it
 is empty or the CRS the folds were built in cannot place it) is not
 drawn, and neither is a row of \code{boundary} with such a coordinate; one
-warning says how many.}
+warning says how many.  Rows are matched to \code{folds} by a \code{..row_id}
+column, or by position when there is none, and a layer whose rows sit
+elsewhere than the ones the folds were built from (another layer, or the
+same one re-sorted without \code{..row_id}) is refused with an error, as
+\code{\link[=fold_separation]{fold_separation()}} refuses it.  The locations of 64 rows at most, those
+\code{folds} records, are compared; the same layer in another CRS is drawn.
+They are not compared, and the
+layer is drawn, when the folds were built on polygons and it holds points
+(or the reverse), when only one of the two has a CRS, when a subset with
+\code{..row_id} holds none of the rows recorded, or when \code{folds} comes from a
+version that did not record any.}
 
 \item{boundary}{Optional polygon layer (sf or sfc) to draw underneath.}
 
