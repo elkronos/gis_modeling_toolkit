@@ -364,7 +364,8 @@ they were positive enough to apply, so a result with no \code{"deff_applied"}
 still says what the ICCs came out as.
 
 The ID column keeps its input type when \code{cells_sf}'s ID column and the
-summarised IDs already have the same class. When the classes differ, both
+summarised IDs already have the same class. When the classes differ, or
+both are ordered factors whose levels or their order differ, both
 are coerced to character in order to join (logged as a warning), and the
 returned ID column is therefore character. Whole numbers are written out
 in full for that (\code{"100000"}, never \code{"1e+05"}), so an integer and a

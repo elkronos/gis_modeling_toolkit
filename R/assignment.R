@@ -3100,7 +3100,8 @@ assign_features_to_polygons <- function(
 #'   still says what the ICCs came out as.
 #'
 #'   The ID column keeps its input type when `cells_sf`'s ID column and the
-#'   summarised IDs already have the same class. When the classes differ, both
+#'   summarised IDs already have the same class. When the classes differ, or
+#'   both are ordered factors whose levels or their order differ, both
 #'   are coerced to character in order to join (logged as a warning), and the
 #'   returned ID column is therefore character. Whole numbers are written out
 #'   in full for that (`"100000"`, never `"1e+05"`), so an integer and a
@@ -4669,11 +4670,18 @@ summarize_by_cell <- function(assigned_points_sf,
         # Join on the native type when both sides already agree.  Coercing
         # unconditionally made the returned ID type depend on an unrelated
         # argument and turned integer IDs into "1", "10", "2", ...
-        if (!identical(class(out[[id_col]]), class(cells_slim[[id_col]]))) {
+        # Two ordered factors agree only with the same levels in the same
+        # order: dplyr joins no others, and dropping the empty cells' levels
+        # from one side stopped the call.
+        levels_differ <- is.ordered(out[[id_col]]) && is.ordered(cells_slim[[id_col]]) &&
+          !identical(levels(out[[id_col]]), levels(cells_slim[[id_col]]))
+        if (levels_differ ||
+            !identical(class(out[[id_col]]), class(cells_slim[[id_col]]))) {
           .log_warn(
-            "summarize_by_cell(): cells_sf$%s is <%s> but the summarised IDs are <%s>; coercing both to character to join, so the returned '%s' column is character.",
+            "summarize_by_cell(): cells_sf$%s is <%s> but the summarised IDs are <%s>%s; coercing both to character to join, so the returned '%s' column is character.",
             id_col, paste(class(cells_slim[[id_col]]), collapse = "/"),
-            paste(class(out[[id_col]]), collapse = "/"), id_col
+            paste(class(out[[id_col]]), collapse = "/"),
+            if (levels_differ) " with other levels" else "", id_col
           )
           out[[id_col]] <- .id_as_character(out[[id_col]])
           cells_slim[[id_col]] <- .id_as_character(cells_slim[[id_col]])
