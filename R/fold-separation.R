@@ -77,7 +77,8 @@
 #' low on clustered samples whose nearest-neighbour distances match.
 #'
 #' @param folds A [make_folds()] result, or its `$folds` element (a list of
-#'   `train`/`test` splits).
+#'   `train`/`test` splits).  A row named more than once in one fold's `test`
+#'   counts once there, with a warning, as in every `cv_*()`.
 #' @param data_sf The layer the folds were built on.  Row identifiers are
 #'   matched through `..row_id` when the layer carries one, and by row
 #'   position otherwise, as in [make_folds()] and every `cv_*()` function.
@@ -292,6 +293,12 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
     unknown_ids[[j]] <<- c(s$test[is.na(te)], s$train[is.na(tr)])
     list(te = te[!is.na(te) & ok[te]], tr = tr[!is.na(tr) & ok[tr]])
   })
+  # A row is held out once in a fold, as every cv_*() reads it.
+  .warn_test_repeated(lapply(idx, function(i) ids[i$te]),
+                      vapply(seq_along(splits), function(j)
+                        as.integer(splits[[j]]$fold_id %||% j), integer(1)),
+                      "fold_separation()")
+  idx <- lapply(idx, function(i) { i$te <- unique(i$te); i })
   unknown <- length(unique(unlist(unknown_ids, use.names = FALSE)))
 
   # ---- The prediction target, when there is one ----------------------------

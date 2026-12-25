@@ -162,6 +162,11 @@ blocks.
 Raised by \code{\link[=make_folds]{make_folds()}} too, for an argument its \code{method} does not
 read, such as \code{block_size} or \code{group_var} with the default
 \code{"random_kfold"}: name the \code{method} that reads it.
+\item \code{spatialkit_fold_test_repeated}. Raised by every \verb{cv_*()} function,
+\code{\link[=compare_models_cv]{compare_models_cv()}} and \code{\link[=fold_separation]{fold_separation()}}. A supplied fold names a
+row more than once in \code{test}; the row is held out and scored once.
+Remove the repeats, or put them in different folds for repeated
+cross-validation. Fields: \code{folds} and \code{n_repeats}.
 \item \code{spatialkit_gp_adequacy}. Raised by \code{\link[=fit_bayesian_spatial_model]{fit_bayesian_spatial_model()}},
 \code{\link[=cv_bayes]{cv_bayes()}} and \code{\link[=cv_spatial]{cv_spatial()}}. The basis of the Bayesian GP is too
 coarse: the posterior asks for a shorter length-scale than it resolves,

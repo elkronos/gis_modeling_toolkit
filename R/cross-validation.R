@@ -171,6 +171,12 @@
       fold_id = fold_ids[j]
     )
   })
+  # A row is held out once in a fold: one named three times in `test` was
+  # predicted and scored three times, and the pooled RMSE and n_pred were
+  # wrong.  A repeat in `train` can be a bootstrap sample, and a row in the
+  # test sets of several folds repeated cross-validation; both are kept.
+  .warn_test_repeated(lapply(remapped, `[[`, "test"), fold_ids, "cross-validation")
+  remapped <- lapply(remapped, function(f) { f$test <- unique(f$test); f })
 
   # The mirror of the check above.  Fold IDs naming no row are reported; rows
   # that no fold names were not -- a folds object built on site[1:45, ] and
@@ -232,6 +238,30 @@
   attr(out, "orphans") <- orphan
   attr(out, "n_unknown_ids") <- as.integer(unknown_total)
   out
+}
+
+
+#' Warn that folds name a row more than once in their test set
+#'
+#' @param tests The folds' test sets, each a vector of rows.
+#' @param fold_ids The folds' labels.
+#' @param caller Prefix of the message.
+#' @return \code{TRUE}, invisibly, when it warned.
+#' @keywords internal
+#' @noRd
+.warn_test_repeated <- function(tests, fold_ids, caller) {
+  extra <- vapply(tests, function(v) sum(duplicated(v)), integer(1))
+  bad   <- which(extra > 0L)
+  if (!length(bad)) return(invisible(FALSE))
+  .warn_classed(
+    "spatialkit_fold_test_repeated",
+    paste0("%s: %d fold(s) name a row more than once in `test` (e.g. fold %s, ",
+           "row ID %s). Each row is held out once per fold; the %d repeat(s) ",
+           "are left out."),
+    caller, length(bad), format(fold_ids[bad[1L]]),
+    format(tests[[bad[1L]]][anyDuplicated(tests[[bad[1L]]])]), sum(extra),
+    data = list(folds = fold_ids[bad], n_repeats = sum(extra)))
+  invisible(TRUE)
 }
 
 
@@ -9885,7 +9915,11 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
 #'   `$folds_ids`, while its `$folds_list` holds two unnamed vectors per fold
 #'   and is refused by name.  Train and test must be disjoint; a fold that
 #'   trains on its own test rows is not a cross-validation split and is
-#'   refused with an error.  IDs naming no row of the prepared data are
+#'   refused with an error.  A row named more than once in one fold's `test`
+#'   is held out once there, with a warning of class
+#'   `spatialkit_fold_test_repeated`; repeats in `train`, and rows in the test
+#'   sets of several folds (repeated cross-validation), are used as given.
+#'   IDs naming no row of the prepared data are
 #'   dropped with a logged count (expected when rows were removed for missing
 #'   values; a sign the folds came from other data when they were not).  When
 #'   `NULL`, the folds are `make_folds(method = "block_kfold")`, built with

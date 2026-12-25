@@ -55,7 +55,8 @@ vector of fold labels, one per row, which becomes leave-that-label-out
 splits (\code{blockCV::cv_spatial()} returns one as
 \code{$folds_ids}).  Train and test must be disjoint (a fold that
 trains on its own test rows is not a cross-validation split and is refused
-with an error), and IDs naming no row in the prepared data are dropped with
+with an error), a row named more than once in one fold's \code{test} is
+held out once there, with a warning, and IDs naming no row in the prepared data are dropped with
 a logged count (expected when rows were removed for missing values; a sign
 the folds came from other data when they were not).  When it is
 \code{NULL}, one set of \code{block_kfold} folds is built and every

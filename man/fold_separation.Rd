@@ -8,7 +8,8 @@ fold_separation(folds, data_sf, sac = NULL, prediction_points = NULL)
 }
 \arguments{
 \item{folds}{A \code{\link[=make_folds]{make_folds()}} result, or its \verb{$folds} element (a list of
-\code{train}/\code{test} splits).}
+\code{train}/\code{test} splits).  A row named more than once in one fold's \code{test}
+counts once there, with a warning, as in every \verb{cv_*()}.}
 
 \item{data_sf}{The layer the folds were built on.  Row identifiers are
 matched through \code{..row_id} when the layer carries one, and by row

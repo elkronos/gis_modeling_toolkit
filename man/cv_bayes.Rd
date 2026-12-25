@@ -38,7 +38,11 @@ another package are used here: \code{blockCV::cv_spatial()} returns one as
 \verb{$folds_ids}, while its \verb{$folds_list} holds two unnamed vectors per fold
 and is refused by name.  Train and test must be disjoint; a fold that
 trains on its own test rows is not a cross-validation split and is
-refused with an error.  IDs naming no row of the prepared data are
+refused with an error.  A row named more than once in one fold's \code{test}
+is held out once there, with a warning of class
+\code{spatialkit_fold_test_repeated}; repeats in \code{train}, and rows in the test
+sets of several folds (repeated cross-validation), are used as given.
+IDs naming no row of the prepared data are
 dropped with a logged count (expected when rows were removed for missing
 values; a sign the folds came from other data when they were not).  When
 \code{NULL}, the folds are \code{make_folds(method = "block_kfold")}, built with

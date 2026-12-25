@@ -319,6 +319,11 @@ NULL
 #'   Raised by [make_folds()] too, for an argument its `method` does not
 #'   read, such as `block_size` or `group_var` with the default
 #'   `"random_kfold"`: name the `method` that reads it.
+#' * `spatialkit_fold_test_repeated`. Raised by every `cv_*()` function,
+#'   [compare_models_cv()] and [fold_separation()]. A supplied fold names a
+#'   row more than once in `test`; the row is held out and scored once.
+#'   Remove the repeats, or put them in different folds for repeated
+#'   cross-validation. Fields: `folds` and `n_repeats`.
 #' * `spatialkit_gp_adequacy`. Raised by [fit_bayesian_spatial_model()],
 #'   [cv_bayes()] and [cv_spatial()]. The basis of the Bayesian GP is too
 #'   coarse: the posterior asks for a shorter length-scale than it resolves,

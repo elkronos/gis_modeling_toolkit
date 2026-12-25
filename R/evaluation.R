@@ -2130,7 +2130,8 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #'   splits (\code{blockCV::cv_spatial()} returns one as
 #'   \code{$folds_ids}).  Train and test must be disjoint (a fold that
 #'   trains on its own test rows is not a cross-validation split and is refused
-#'   with an error), and IDs naming no row in the prepared data are dropped with
+#'   with an error), a row named more than once in one fold's \code{test} is
+#'   held out once there, with a warning, and IDs naming no row in the prepared data are dropped with
 #'   a logged count (expected when rows were removed for missing values; a sign
 #'   the folds came from other data when they were not).  When it is
 #'   \code{NULL}, one set of \code{block_kfold} folds is built and every
@@ -2344,7 +2345,8 @@ compare_models_cv <- function(
   # Every backend's cv_*() prepares the layer for itself and finds the same
   # incomplete rows and the same constant predictors, so the warnings that
   # report them are raised by the first model and not repeated by the others.
-  end_run <- .once_per_run(.prep_warning_classes)
+  # So is the warning about a row a fold names twice in `test`.
+  end_run <- .once_per_run(c(.prep_warning_classes, "spatialkit_fold_test_repeated"))
   on.exit(end_run(), add = TRUE)
 
   # Build the folds ONCE.  Leaving folds = NULL let each backend call
