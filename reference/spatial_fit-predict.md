@@ -30,6 +30,15 @@ predict(
   ...
 )
 
+# S3 method for class 'gam_fit'
+predict(
+  object,
+  newdata = NULL,
+  type = c("response", "link"),
+  se.fit = FALSE,
+  ...
+)
+
 # S3 method for class 'rf_fit'
 predict(object, newdata = NULL, ...)
 ```
@@ -38,7 +47,7 @@ predict(object, newdata = NULL, ...)
 
 - object:
 
-  A fitted `rf_fit`, `gwr_fit` or `bayesian_fit`.
+  A fitted `rf_fit`, `gwr_fit`, `gam_fit` or `bayesian_fit`.
 
 - newdata:
 
@@ -46,7 +55,8 @@ predict(object, newdata = NULL, ...)
 
 - se.fit:
 
-  GWR only. Logical; also return standard errors. Default `FALSE`.
+  GWR and spatial GAM only. Logical; also return standard errors.
+  Default `FALSE`.
 
 - ...:
 
@@ -63,8 +73,8 @@ predict(object, newdata = NULL, ...)
   [`predict_surface()`](https://elkronos.github.io/gis_modeling_toolkit/reference/predict_surface.md)'s
   `chunk_size`, say) does not shift later random draws; it does not
   change a regression forest's predictions. `num.threads` defaults to
-  `getOption("mc.cores", 1L)`. For a GWR or a Bayesian GP fit, not used:
-  any argument here is an error, so a misspelt `newdata` cannot slip
+  `getOption("mc.cores", 1L)`. For the other fits, not used: any
+  argument here is an error, so a misspelt `newdata` cannot slip
   through.
 
 - summary:
@@ -74,9 +84,10 @@ predict(object, newdata = NULL, ...)
 
 - type:
 
-  Bayesian GP only. `"epred"` (default) for the expected value, without
+  For a Bayesian GP, `"epred"` (default) for the expected value, without
   observation noise, or `"predict"` for posterior predictive draws, with
-  it.
+  it. For a spatial GAM, `"response"` (default) for the expected
+  response or `"link"` for the linear predictor.
 
 - draws:
 
@@ -112,6 +123,13 @@ residual sum of squares over its effective degrees of freedom) and `df`
 (those degrees of freedom). The standard errors treat the bandwidth as
 known and the local model as true at each location; they do not measure
 the bias of a local fit and are `NA` where the prediction is.
+
+For a spatial GAM, a numeric vector aligned to `nrow(newdata)`, or with
+`se.fit = TRUE` a list of two such vectors, `fit` and `se.fit` (the
+standard error of the fitted value, which takes the smoothness as
+known). Rows that are incomplete, or carry a factor level the model was
+not fitted with, are `NA`. For an interval on a count or a probability,
+build it with `type = "link"` and transform its ends.
 
 For a Bayesian GP fit, a numeric vector of length `nrow(newdata)`, or an
 `n_draws` by `nrow(newdata)` matrix with `draws = TRUE`, in the units of

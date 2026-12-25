@@ -723,6 +723,7 @@ These are the exported functions with a seed argument, and its default:
 | [`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md) | `seed` | `123` |
 | [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md) | `seed` | `123` |
 | [`cv_block_size_sweep()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_block_size_sweep.md) | `seed` | `123` |
+| [`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md) | `seed` | `123` |
 | [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md) | `seed` | `123` |
 | [`cv_rf()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_rf.md) | `seed` | `123` |
 | [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md) | `seed` | `123` |
@@ -731,6 +732,7 @@ These are the exported functions with a seed argument, and its default:
 | [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md) | `seed` | `123` |
 | [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md) | `seed` | `123` |
 | [`kriging_adequacy()`](https://elkronos.github.io/gis_modeling_toolkit/reference/kriging_adequacy.md) | `seed` | `123` |
+| [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md) | `seed` | `123` |
 | [`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md) | `seed` | `123` |
 | [`select_features_forward()`](https://elkronos.github.io/gis_modeling_toolkit/reference/select_features_forward.md) | `seed` | `123` |
 | [`voronoi_seeds_kmeans()`](https://elkronos.github.io/gis_modeling_toolkit/reference/voronoi_seeds_kmeans.md) | `set_seed` | `456` |

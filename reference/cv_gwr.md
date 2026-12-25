@@ -246,8 +246,10 @@ and are defined at zero.
 Other cross-validation:
 [`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md),
 [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md),
+[`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md),
 [`cv_rf()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_rf.md),
 [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md),
+[`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md),
 [`plot_calibration()`](https://elkronos.github.io/gis_modeling_toolkit/reference/plot_calibration.md),
 [`plot_cv_metrics()`](https://elkronos.github.io/gis_modeling_toolkit/reference/plot_cv_metrics.md)
 

@@ -5,6 +5,23 @@
 Fixes from a review of every file under `R/`. Results change only where
 an entry says so.
 
+### New features
+
+- **[`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+  and
+  [`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md)**
+  fit and score a spatial GAM with ‘mgcv’: predictors plus a smooth
+  surface over the coordinates, for a continuous, count, 0/1, proportion
+  or skewed positive response through `family`. It needs no Stan.
+  [`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md)
+  takes it as `models = "GAM"`, with `gam_args`.
+
+- **[`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)**
+  fits and cross-validates many outcomes in one call, each with its own
+  family, predictors and backend, on one set of spatial folds, and
+  returns one table. An outcome that fails is reported there and does
+  not stop the others. `parallel` runs outcomes side by side.
+
 ### Results that change
 
 - **Voronoi cells of points on one circle could overlap or be missing.**

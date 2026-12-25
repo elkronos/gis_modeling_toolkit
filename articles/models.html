@@ -90,11 +90,11 @@ Chase</h4>
 <p>A cross-validated score says how far the predictions fell from
 held-out values. It does not say whether the model left spatial
 structure in its residuals, or at which locations the score applies.
-This article fits the random forest and GWR on one simulated field and
-shows the code for the Bayesian GP, writes a backend of its own, scores
-them on the same folds, and then answers those two questions. It also
-shows how to choose predictors without letting the choice see the
-held-out rows.</p>
+This article fits the random forest, GWR and a spatial GAM on one
+simulated field and shows the code for the Bayesian GP, writes a backend
+of its own, scores them on the same folds, and then answers those two
+questions. It also shows how to choose predictors without letting the
+choice see the held-out rows.</p>
 <p><em>This article needs four optional packages: <code>ranger</code>
 for the random forest, <code>sp</code> for GWR, <code>gstat</code> for
 the autocorrelation ranges and <code>ggplot2</code> for the figures.
@@ -103,7 +103,7 @@ run.</em></p>
 <div class="section level2">
 <h2 id="choosing-a-backend">Choosing a backend<a class="anchor" aria-label="anchor" href="#choosing-a-backend"></a>
 </h2>
-<p>The package fits three backends behind one <code>spatial_fit</code>
+<p>The package fits four backends behind one <code>spatial_fit</code>
 class, so the functions that check, compare and map a fit take any of
 them. <code><a href="../reference/compare_models_cv.html">compare_models_cv()</a></code> scores them on the same folds.
 Before running it, pick the candidates by what each backend gives
@@ -135,6 +135,15 @@ interpret</td>
 <td><code>sp</code></td>
 </tr>
 <tr class="odd">
+<td>Spatial GAM, <code><a href="../reference/fit_gam_model.html">fit_gam_model()</a></code>
+</td>
+<td>a smooth surface plus predictor effects for a continuous, count,
+0/1, proportion or skewed response through <code>family</code>, in
+seconds; many outcomes at once with <code><a href="../reference/model_outcomes.html">model_outcomes()</a></code>
+</td>
+<td><code>mgcv</code></td>
+</tr>
+<tr class="even">
 <td>Bayesian GP, <code><a href="../reference/fit_bayesian_spatial_model.html">fit_bayesian_spatial_model()</a></code>
 </td>
 <td>a posterior distribution: predictive intervals, a standard error for
@@ -149,9 +158,9 @@ each point of a surface, and the continuous ranked probability score
 </table>
 <p>The random forest is the cheapest to fit and to cross-validate. Each
 fold of <code><a href="../reference/cv_bayes.html">cv_bayes()</a></code> is a full MCMC (Markov chain Monte
-Carlo) run, so the Bayesian GP is by far the slowest of the three, with
-GWR between them.</p>
-<p>No backend fixes folds that are wrong for the map. All three can
+Carlo) run, so the Bayesian GP is by far the slowest of the four, with
+GWR and the GAM between them.</p>
+<p>No backend fixes folds that are wrong for the map. All four can
 predict from location, the forest when it is given the coordinates, so
 the fold scheme has to match the distances the map predicts at before a
 comparison of backends means anything;
@@ -183,7 +192,7 @@ parameter.</p>
 <span><span class="va">pts</span>   <span class="op">&lt;-</span> <span class="fu"><a href="https://r-spatial.github.io/sf/reference/st_as_sf.html" class="external-link">st_as_sf</a></span><span class="op">(</span><span class="va">xy</span>, coords <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"x"</span>, <span class="st">"y"</span><span class="op">)</span>, crs <span class="op">=</span> <span class="fl">32632</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
-<h2 id="the-three-backends">The three backends<a class="anchor" aria-label="anchor" href="#the-three-backends"></a>
+<h2 id="the-backends">The backends<a class="anchor" aria-label="anchor" href="#the-backends"></a>
 </h2>
 <div class="section level3">
 <h3 id="random-forest">Random forest<a class="anchor" aria-label="anchor" href="#random-forest"></a>
@@ -256,6 +265,58 @@ floor. <code>predictor_vars = character(0)</code> fits a GP with an
 intercept alone, which shows how much of the surface the spatial term
 carries without the predictors.</p>
 </div>
+<div class="section level3">
+<h3 id="spatial-gam-for-counts-and-other-response-types">Spatial GAM, for counts and other response types<a class="anchor" aria-label="anchor" href="#spatial-gam-for-counts-and-other-response-types"></a>
+</h3>
+<p>The spatial GAM adds a smooth surface over the coordinates to the
+predictors. <code>family</code> says what kind of response it is. Here
+is a count driven by the same predictor and field:</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">pts</span><span class="op">$</span><span class="va">cases</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Poisson.html" class="external-link">rpois</a></span><span class="op">(</span><span class="va">n</span>, <span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp</a></span><span class="op">(</span><span class="fl">0.5</span> <span class="op">+</span> <span class="fl">0.4</span> <span class="op">*</span> <span class="va">pts</span><span class="op">$</span><span class="va">a</span> <span class="op">+</span> <span class="fl">0.5</span> <span class="op">*</span> <span class="va">field</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">gam</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_gam_model.html">fit_gam_model</a></span><span class="op">(</span><span class="va">pts</span>, <span class="st">"cases"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span>, family <span class="op">=</span> <span class="st">"poisson"</span><span class="op">)</span></span>
+<span><span class="va">gam</span></span></code></pre></div>
+<pre><code><span><span class="co">## &lt;Spatial GAM (mgcv)&gt; spatial model fit</span></span>
+<span><span class="co">##   Formula : cases ~ a + b + s(..x, ..y, k = 100)</span></span>
+<span><span class="co">##   Family  : poisson (link = log)</span></span>
+<span><span class="co">##   n       : 350</span></span>
+<span><span class="co">##   CRS     : EPSG:32632</span></span>
+<span><span class="co">##   Surface : 28.6 of at most 99 degrees of freedom</span></span>
+<span><span class="co">##   Deviance explained: 40.3%</span></span></code></pre>
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">gam</span><span class="op">)</span></span></code></pre></div>
+<pre><code><span><span class="co">##               Estimate Std. Error    z value     Pr(&gt;|z|)</span></span>
+<span><span class="co">## (Intercept) 0.66392138 0.04028363 16.4811709 5.010500e-61</span></span>
+<span><span class="co">## a           0.40889319 0.03751806 10.8985699 1.170830e-27</span></span>
+<span><span class="co">## b           0.02899533 0.03617297  0.8015745 4.227991e-01</span></span></code></pre>
+<p>The coefficients are on the log scale, so <code><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp()</a></code> of a
+slope is the ratio by which the expected count changes per unit of the
+predictor.</p>
+</div>
+<div class="section level3">
+<h3 id="many-outcomes-at-once">Many outcomes at once<a class="anchor" aria-label="anchor" href="#many-outcomes-at-once"></a>
+</h3>
+<p><code><a href="../reference/model_outcomes.html">model_outcomes()</a></code> takes a table with one row per outcome,
+builds one set of spatial folds, and scores and fits every model on it.
+An outcome that fails is reported in the table and does not stop the
+rest. <code>parallel = 4</code> runs four outcomes at a time.</p>
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">pts</span><span class="op">$</span><span class="va">high</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer</a></span><span class="op">(</span><span class="va">pts</span><span class="op">$</span><span class="va">z</span> <span class="op">&gt;</span> <span class="fl">1</span><span class="op">)</span></span>
+<span><span class="va">res</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/model_outcomes.html">model_outcomes</a></span><span class="op">(</span></span>
+<span>  <span class="va">pts</span>,</span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>response_var <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"z"</span>, <span class="st">"cases"</span>, <span class="st">"high"</span><span class="op">)</span>,</span>
+<span>             family       <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"gaussian"</span>, <span class="st">"poisson"</span>, <span class="st">"binomial"</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  predictor_vars <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span>, k <span class="op">=</span> <span class="fl">4</span>, quiet <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="va">res</span></span></code></pre></div>
+<pre><code><span><span class="co">## &lt;outcome_models&gt; 3 model(s): 3 ok, 0 partial, 0 failed</span></span>
+<span><span class="co">##  label model   family status   n n_pred  RMSE   MAE     R2</span></span>
+<span><span class="co">##      z   GAM gaussian     ok 350    350 1.104 0.875 0.6581</span></span>
+<span><span class="co">##  cases   GAM  poisson     ok 350    350 2.104 1.533 0.0698</span></span>
+<span><span class="co">##   high   GAM binomial     ok 350    350 0.351 0.217 0.4665</span></span>
+<span><span class="co">## RMSE and MAE are in each response's own units.</span></span></code></pre>
+<p>RMSE is in each response’s own units, so it does not rank one outcome
+against another. <code>res$fits$cases</code> is the fitted model for the
+counts, and <code>res$cv$cases</code> its cross-validation.</p>
+</div>
 </div>
 <div class="section level2">
 <h2 id="writing-your-own-backend">Writing your own backend<a class="anchor" aria-label="anchor" href="#writing-your-own-backend"></a>
@@ -269,7 +330,7 @@ the methods dispatch on. <code><a href="../reference/cv_spatial.html">cv_spatial
 through <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, and <code><a href="../reference/summary.spatial_fit.html">summary.spatial_fit()</a></code>
 and <code><a href="../reference/model_metrics.html">model_metrics()</a></code> need <code><a href="https://rdrr.io/r/stats/fitted.values.html" class="external-link">fitted()</a></code>, so the
 backend defines both; <code><a href="https://rdrr.io/r/stats/residuals.html" class="external-link">residuals()</a></code> is optional.</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">lm_fit</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">train_sf</span>, <span class="va">response_var</span> <span class="op">=</span> <span class="st">"z"</span>, <span class="va">predictor_vars</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="va">d</span>   <span class="op">&lt;-</span> <span class="fu"><a href="https://r-spatial.github.io/sf/reference/st_geometry.html" class="external-link">st_drop_geometry</a></span><span class="op">(</span><span class="va">train_sf</span><span class="op">)</span></span>
 <span>  <span class="co"># With no predictors the model is intercept-only: "z ~ 1", not "z ~ ".</span></span>
@@ -312,7 +373,7 @@ coefficients should define.</p>
 </h2>
 <p>The folds hold out whole blocks of the map. <code>block_size</code>
 is the smallest block edge to build, in metres here:</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">folds</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/make_folds.html">make_folds</a></span><span class="op">(</span><span class="va">pts</span>, k <span class="op">=</span> <span class="fl">4</span>, method <span class="op">=</span> <span class="st">"block_kfold"</span>, block_size <span class="op">=</span> <span class="fl">400</span>,</span>
 <span>                    seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>width  <span class="op">=</span> <span class="va">folds</span><span class="op">$</span><span class="va">params</span><span class="op">$</span><span class="va">block_width</span>,</span>
@@ -324,7 +385,7 @@ is the smallest block edge to build, in metres here:</p>
 <p><code><a href="../reference/compare_models_cv.html">compare_models_cv()</a></code> scores the built-in backends on
 those folds, and <code><a href="../reference/cv_spatial.html">cv_spatial()</a></code> scores the linear model on
 the same ones, so the rows of the table below are comparable:</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cmp</span>   <span class="op">&lt;-</span> <span class="fu"><a href="../reference/compare_models_cv.html">compare_models_cv</a></span><span class="op">(</span><span class="va">pts</span>, <span class="st">"z"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span>, models <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"RF"</span>, <span class="st">"GWR"</span><span class="op">)</span>,</span>
 <span>                           folds <span class="op">=</span> <span class="va">folds</span>, quiet <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## Warning: cv_gwr(): 12 of 263 location(s) are farther from every training point</span></span>
@@ -334,7 +395,7 @@ the same ones, so the rows of the table below are comparable:</p>
 <span><span class="co">## calls that found any). No local regression of the fit rested on points that far</span></span>
 <span><span class="co">## off, so the prediction(s) there are extrapolations in space. They are returned</span></span>
 <span><span class="co">## as computed; keep them out of a map or a score unless that is intended.</span></span></code></pre>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cv_lm</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cv_spatial.html">cv_spatial</a></span><span class="op">(</span><span class="va">pts</span>, <span class="st">"z"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span>, fit_fn <span class="op">=</span> <span class="va">lm_fit</span>, folds <span class="op">=</span> <span class="va">folds</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">scores</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/cbind.html" class="external-link">rbind</a></span><span class="op">(</span><span class="va">cmp</span><span class="op">$</span><span class="va">overall</span>, <span class="fu"><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind</a></span><span class="op">(</span><span class="va">cv_lm</span><span class="op">$</span><span class="va">overall</span>, model <span class="op">=</span> <span class="st">"lm"</span><span class="op">)</span><span class="op">)</span></span>
@@ -359,7 +420,7 @@ such points out of a map unless you mean to extrapolate.</p>
 in <code>bayes_args</code>. The call is shown but not run, for the
 reason given above; <code>overall</code> then also carries the held-out
 coverage of the GP’s intervals and its CRPS.</p>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cmp_all</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/compare_models_cv.html">compare_models_cv</a></span><span class="op">(</span><span class="va">pts</span>, <span class="st">"z"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span>,</span>
 <span>                             models <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"RF"</span>, <span class="st">"GWR"</span>, <span class="st">"Bayesian"</span><span class="op">)</span>,</span>
 <span>                             folds <span class="op">=</span> <span class="va">folds</span>,</span>
@@ -369,7 +430,7 @@ coverage of the GP’s intervals and its CRPS.</p>
 <div class="section level2">
 <h2 id="checking-the-residuals-for-spatial-structure">Checking the residuals for spatial structure<a class="anchor" aria-label="anchor" href="#checking-the-residuals-for-spatial-structure"></a>
 </h2>
-<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">mi</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/residual_morans_i.html">residual_morans_i</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span></span>
 <span><span class="va">mi</span></span></code></pre></div>
 <pre><code><span><span class="co">## Residual Moran's I = 0.4480   (E[I] = -0.0029, sd = 0.0253)</span></span>
@@ -393,16 +454,16 @@ residuals sit from the Gaussian case the moments assume, with 3 as the
 reference.</p>
 <p><code><a href="../reference/plot.spatial_fit.html">plot.spatial_fit()</a></code> maps the residuals and shows where
 the structure is:</p>
-<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb25"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">fit</span>, type <span class="op">=</span> <span class="st">"residuals"</span><span class="op">)</span></span></code></pre></div>
 <p><img src="models_files/figure-html/resid-map-1.png" class="r-plt" alt="Map of the linear model's residuals at the training points. Positive and negative residuals sit in patches rather than mixed at random, the structure Moran's I measures." width="100%" style="display: block; margin: auto;"></p>
 <p>The weight matrix is n by n, so the result describes it instead of
 returning it. Ask for it when you want to reuse the same neighbours:</p>
-<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb26"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">mi_w</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/residual_morans_i.html">residual_morans_i</a></span><span class="op">(</span><span class="va">fit</span>, keep_weights <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/dim.html" class="external-link">dim</a></span><span class="op">(</span><span class="va">mi_w</span><span class="op">$</span><span class="va">weights</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## [1] 350 350</span></span></code></pre>
-<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb28"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">mi</span><span class="op">$</span><span class="va">weights_summary</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"n"</span>, <span class="st">"storage"</span>, <span class="st">"neighbours"</span>, <span class="st">"kept"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## List of 4</span></span>
 <span><span class="co">##  $ n         : int 350</span></span>
@@ -415,7 +476,7 @@ reason.</p>
 <p>When the statistic is large, add a predictor that carries the missing
 structure, if you have one, or fit a backend that models it, and test
 the new fit’s residuals:</p>
-<div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb30"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">mi_gwr</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/residual_morans_i.html">residual_morans_i</a></span><span class="op">(</span><span class="va">gwr</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>lm <span class="op">=</span> <span class="va">mi</span><span class="op">$</span><span class="va">observed</span>, gwr <span class="op">=</span> <span class="va">mi_gwr</span><span class="op">$</span><span class="va">observed</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">##    lm   gwr </span></span>
@@ -451,7 +512,7 @@ blocks are at least as wide as the autocorrelation range, and
 counts is that of what the candidates leave unexplained, the residuals
 of <code>z</code> on <code>a</code> and <code>b</code>, which hold the
 field and the noise:</p>
-<div class="sourceCode" id="cb26"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb32"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">sac</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/estimate_sac_range.html">estimate_sac_range</a></span><span class="op">(</span><span class="va">pts</span>, <span class="st">"z"</span>, predictor_vars <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">sac</span></span></code></pre></div>
 <pre><code><span><span class="co">## 321.7242 </span></span>
@@ -460,7 +521,7 @@ field and the noise:</p>
 <span><span class="co">##   in metres of EPSG:32632; variogram of the residuals on predictor_vars (ols)</span></span></code></pre>
 <p>At about 322 m, longer than the field’s 210 m, it is still below the
 400 m minimum block edge passed to the selection:</p>
-<div class="sourceCode" id="cb28"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb34"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># select_features_forward() calls fit_fn(train_sf, vars), so the learner above</span></span>
 <span><span class="co"># needs an adapter that puts `vars` in the predictor slot. Step 0 fits it with</span></span>
 <span><span class="co"># no predictors at all, which is why lm_fit() builds "z ~ 1" for an empty set.</span></span>
@@ -471,7 +532,7 @@ field and the noise:</p>
 <span>                               block_size <span class="op">=</span> <span class="fl">400</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span>
 <span><span class="va">sel</span><span class="op">$</span><span class="va">selected</span></span></code></pre></div>
 <pre><code><span><span class="co">## [1] "a"</span></span></code></pre>
-<div class="sourceCode" id="cb30"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb36"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">sel</span><span class="op">$</span><span class="va">history</span></span></code></pre></div>
 <pre><code><span><span class="co">##   step variable    score n_pred         gain    fold_gain fold_gain_se</span></span>
 <span><span class="co">## 1    0   &lt;none&gt; 1.886912    350           NA           NA           NA</span></span>
@@ -501,7 +562,7 @@ the selection inside the <code>fit_fn</code> you pass to
 rows alone and is scored on rows the choice never saw. With
 <code>auto_range = TRUE</code> each training set’s own autocorrelation
 range sizes its inner blocks.</p>
-<div class="sourceCode" id="cb32"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb38"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">chosen</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>    <span class="co"># the set each outer fold chooses, kept to print below</span></span>
 <span><span class="va">select_then_fit</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">train_sf</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="va">s</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/select_features_forward.html">select_features_forward</a></span><span class="op">(</span><span class="va">train_sf</span>, <span class="st">"z"</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"a"</span>, <span class="st">"b"</span><span class="op">)</span>, fit_fn <span class="op">=</span> <span class="va">sel_fn</span>,</span>
@@ -515,7 +576,7 @@ range sizes its inner blocks.</p>
 <span><span class="va">nested</span><span class="op">$</span><span class="va">overall</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"RMSE"</span>, <span class="st">"MAE"</span>, <span class="st">"R2"</span>, <span class="st">"n_pred"</span><span class="op">)</span><span class="op">]</span></span></code></pre></div>
 <pre><code><span><span class="co">##      RMSE       MAE        R2 n_pred</span></span>
 <span><span class="co">## 1 1.11347 0.8899036 0.6517798    350</span></span></code></pre>
-<div class="sourceCode" id="cb34"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb40"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">vapply</a></span><span class="op">(</span><span class="va">chosen</span>, <span class="va">paste</span>, <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span>, collapse <span class="op">=</span> <span class="st">" + "</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## [1] "a" "a" "a" "a"</span></span></code></pre>
 <p>The outer folds are the ones the backends were compared on, so the
@@ -541,7 +602,7 @@ training points as well.</p>
 the training area, with predictor values drawn for them. <code>b</code>
 is drawn three standard deviations above its training mean, and one
 value of <code>a</code> is missing.</p>
-<div class="sourceCode" id="cb36"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb42"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">hull</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/clip_target_for.html">clip_target_for</a></span><span class="op">(</span><span class="va">pts</span>, expand <span class="op">=</span> <span class="fl">0.02</span>, quiet <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="va">grid</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/create_grid_polygons.html">create_grid_polygons</a></span><span class="op">(</span><span class="va">hull</span>, target_cells <span class="op">=</span> <span class="fl">200</span>, type <span class="op">=</span> <span class="st">"square"</span><span class="op">)</span></span>
 <span><span class="va">gp</span>   <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/warning.html" class="external-link">suppressWarnings</a></span><span class="op">(</span><span class="fu"><a href="https://r-spatial.github.io/sf/reference/geos_unary.html" class="external-link">st_centroid</a></span><span class="op">(</span><span class="va">grid</span><span class="op">)</span><span class="op">)</span></span>
@@ -553,7 +614,7 @@ value of <code>a</code> is missing.</p>
 <span><span class="va">surface</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/predict_surface.html">predict_surface</a></span><span class="op">(</span><span class="va">gwr</span>, grid <span class="op">=</span> <span class="va">gp</span><span class="op">)</span></span></code></pre></div>
 <p>Pass the folds the model was scored on. The threshold is then set by
 the dissimilarity at which the cross-validated score was earned:</p>
-<div class="sourceCode" id="cb37"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb43"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">aoa</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/area_of_applicability.html">area_of_applicability</a></span><span class="op">(</span><span class="va">gp</span>, model <span class="op">=</span> <span class="va">gwr</span>, folds <span class="op">=</span> <span class="va">folds</span><span class="op">)</span></span>
 <span><span class="va">aoa</span></span></code></pre></div>
 <pre><code><span><span class="co">## Area of applicability (Meyer &amp; Pebesma 2021)</span></span>
@@ -572,7 +633,7 @@ the dissimilarity at which the cross-validated score was earned:</p>
 <span><span class="co">## </span></span>
 <span><span class="co">## Predictions outside the AOA are extrapolations; the cross-validated</span></span>
 <span><span class="co">## performance estimate does not cover them.</span></span></code></pre>
-<div class="sourceCode" id="cb39"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb45"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">aoa</span><span class="op">)</span></span></code></pre></div>
 <p><img src="models_files/figure-html/aoa-plot-1.png" class="r-plt" alt="Cumulative distribution of the dissimilarity index. The training points, each measured to the nearest point outside its fold, rise steeply below the dashed threshold; the prediction locations rise more slowly, and 150 of the 224 with all predictors lie beyond it." width="100%" style="display: block; margin: auto;"></p>
 <p>The dissimilarity index <code>DI</code> is on <code>aoa$aoa</code>,
@@ -586,7 +647,7 @@ not finite, and <code>!NA</code> is <code>NA</code>. So
 <code>surface[!aoa$aoa$AOA, ]</code> returns a row of <code>NA</code>,
 and an assignment such as <code>x[!aoa$aoa$AOA] &lt;- NA</code> skips
 that row. Test for <code>TRUE</code>:</p>
-<div class="sourceCode" id="cb40"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb46"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">inside</span> <span class="op">&lt;-</span> <span class="va">aoa</span><span class="op">$</span><span class="va">aoa</span><span class="op">$</span><span class="va">AOA</span> <span class="op"><a href="https://rdrr.io/r/base/match.html" class="external-link">%in%</a></span> <span class="cn">TRUE</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>inside <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="va">inside</span><span class="op">)</span>, outside <span class="op">=</span> <span class="va">aoa</span><span class="op">$</span><span class="va">n_outside</span>, unknown <span class="op">=</span> <span class="va">aoa</span><span class="op">$</span><span class="va">n_na</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">##  inside outside unknown </span></span>
@@ -596,12 +657,12 @@ share that was masked, and treat any prediction you keep there as an
 extrapolation the score does not cover. To bring more of the map inside,
 collect observations where the predictors take values the training data
 lack.</p>
-<div class="sourceCode" id="cb42"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb48"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">surface</span><span class="op">$</span><span class="va">.pred</span><span class="op">[</span><span class="op">!</span><span class="va">inside</span><span class="op">]</span> <span class="op">&lt;-</span> <span class="cn">NA</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fl">100</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="op">!</span><span class="va">inside</span><span class="op">)</span>, <span class="fl">1</span><span class="op">)</span>    <span class="co"># percent of locations masked</span></span></code></pre></div>
 <pre><code><span><span class="co">## [1] 67.1</span></span></code></pre>
 <p>The map of the surface draws the masked locations grey:</p>
-<div class="sourceCode" id="cb44"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb50"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">ggplot2</span><span class="fu">::</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="va">surface</span><span class="op">)</span> <span class="op">+</span></span>
 <span>  <span class="fu">ggplot2</span><span class="fu">::</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggsf.html" class="external-link">geom_sf</a></span><span class="op">(</span><span class="fu">ggplot2</span><span class="fu">::</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>colour <span class="op">=</span> <span class="va">.pred</span><span class="op">)</span>, size <span class="op">=</span> <span class="fl">2</span><span class="op">)</span> <span class="op">+</span></span>
 <span>  <span class="fu">ggplot2</span><span class="fu">::</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/scale_viridis.html" class="external-link">scale_colour_viridis_c</a></span><span class="op">(</span>name <span class="op">=</span> <span class="st">"predicted z"</span>, na.value <span class="op">=</span> <span class="st">"grey75"</span><span class="op">)</span> <span class="op">+</span></span>

@@ -70,7 +70,7 @@ forest, in-sample values for the others."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Predict from a fitted model</h1>
-      <small class="dont-index">Source: <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-classes.R" class="external-link"><code>R/model-classes.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-rf.R" class="external-link"><code>R/model-rf.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-classes.R" class="external-link"><code>R/model-classes.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-gam.R" class="external-link"><code>R/model-gam.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-rf.R" class="external-link"><code>R/model-rf.R</code></a></small>
       <div class="d-none name"><code>spatial_fit-predict.Rd</code></div>
     </div>
 
@@ -104,6 +104,15 @@ forest, in-sample values for the others.</p>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
 <span></span>
+<span><span class="co"># S3 method for class 'gam_fit'</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span></span>
+<span>  <span class="va">object</span>,</span>
+<span>  newdata <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"response"</span>, <span class="st">"link"</span><span class="op">)</span>,</span>
+<span>  se.fit <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  <span class="va">...</span></span>
+<span><span class="op">)</span></span>
+<span></span>
 <span><span class="co"># S3 method for class 'rf_fit'</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">object</span>, newdata <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -113,7 +122,7 @@ forest, in-sample values for the others.</p>
 
 
 <dl><dt id="arg-object">object<a class="anchor" aria-label="anchor" href="#arg-object"></a></dt>
-<dd><p>A fitted <code>rf_fit</code>, <code>gwr_fit</code> or
+<dd><p>A fitted <code>rf_fit</code>, <code>gwr_fit</code>, <code>gam_fit</code> or
 <code>bayesian_fit</code>.</p></dd>
 
 
@@ -123,8 +132,8 @@ fitted values.</p></dd>
 
 
 <dt id="arg-se-fit">se.fit<a class="anchor" aria-label="anchor" href="#arg-se-fit"></a></dt>
-<dd><p>GWR only.  Logical; also return standard errors.  Default
-<code>FALSE</code>.</p></dd>
+<dd><p>GWR and spatial GAM only.  Logical; also return standard
+errors.  Default <code>FALSE</code>.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -140,7 +149,7 @@ method returns one number per row; call <code>predict(fit$engine, data =
 calls a script makes (through <code><a href="predict_surface.html">predict_surface()</a></code>'s
 <code>chunk_size</code>, say) does not shift later random draws; it does not
 change a regression forest's predictions.  <code>num.threads</code> defaults
-to <code>getOption("mc.cores", 1L)</code>.  For a GWR or a Bayesian GP fit,
+to <code>getOption("mc.cores", 1L)</code>.  For the other fits,
 not used: any argument here is an error, so a misspelt <code>newdata</code>
 cannot slip through.</p></dd>
 
@@ -151,9 +160,11 @@ cannot slip through.</p></dd>
 
 
 <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
-<dd><p>Bayesian GP only.  <code>"epred"</code> (default) for the expected
+<dd><p>For a Bayesian GP, <code>"epred"</code> (default) for the expected
 value, without observation noise, or <code>"predict"</code> for posterior
-predictive draws, with it.</p></dd>
+predictive draws, with it.  For a spatial GAM, <code>"response"</code>
+(default) for the expected response or <code>"link"</code> for the linear
+predictor.</p></dd>
 
 
 <dt id="arg-draws">draws<a class="anchor" aria-label="anchor" href="#arg-draws"></a></dt>
@@ -189,6 +200,13 @@ squares over its effective degrees of freedom) and <code>df</code> (those
 degrees of freedom).  The standard errors treat the bandwidth as known
 and the local model as true at each location; they do not measure the
 bias of a local fit and are <code>NA</code> where the prediction is.</p>
+<p>For a spatial GAM, a numeric vector aligned to <code>nrow(newdata)</code>, or
+with <code>se.fit = TRUE</code> a list of two such vectors, <code>fit</code> and
+<code>se.fit</code> (the standard error of the fitted value, which takes the
+smoothness as known).  Rows that are incomplete, or carry a factor level
+the model was not fitted with, are <code>NA</code>.  For an interval on a
+count or a probability, build it with <code>type = "link"</code> and
+transform its ends.</p>
 <p>For a Bayesian GP fit, a numeric vector of length <code>nrow(newdata)</code>,
 or an <code>n_draws</code> by <code>nrow(newdata)</code> matrix with
 <code>draws = TRUE</code>, in the units of the response (see "The response's

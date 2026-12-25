@@ -36,11 +36,13 @@ value](#pooled-value), [range floor](#range-floor), [row ID](#row-id),
 
 - backend:
 
-  One of the three model fitters behind the `spatial_fit` class: the
+  One of the four model fitters behind the `spatial_fit` class: the
   random forest
   ([`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md)),
   GWR (geographically weighted regression,
-  [`fit_gwr_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.md))
+  [`fit_gwr_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.md)),
+  the spatial GAM (generalised additive model,
+  [`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md))
   and the Bayesian GP (a Bayesian model with a Gaussian-process term in
   the coordinates,
   [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md)).

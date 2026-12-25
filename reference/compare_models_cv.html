@@ -81,7 +81,8 @@ models, once per fold.</p>
 <span>  quiet <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  block_size <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  auto_range <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  metrics <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  metrics <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  gam_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -105,7 +106,7 @@ that is not a point is reduced to one, and the layer is read in x and y
 
 <dt id="arg-models">models<a class="anchor" aria-label="anchor" href="#arg-models"></a></dt>
 <dd><p>Character vector: any subset of <code>c("GWR", "Bayesian",
-"RF")</code>, in any order.  Each is cross-validated on the same <code>folds</code>.
+"RF", "GAM")</code>, in any order.  Each is cross-validated on the same <code>folds</code>.
 Names outside that set raise a warning and are dropped; if nothing
 recognised remains, this is an error.  A recognised model whose backend
 package is not installed is dropped with a message, so the call still
@@ -228,6 +229,11 @@ predictions, whose names become columns of <code>by_fold</code> and
 are scored on the same folds and, in <code>overall</code>, on the same rows
 (see Value), the columns are comparable across rows of <code>overall</code>.</p></dd>
 
+
+<dt id="arg-gam-args">gam_args<a class="anchor" aria-label="anchor" href="#arg-gam-args"></a></dt>
+<dd><p>Extra arguments for <code><a href="cv_gam.html">cv_gam()</a></code>, such as
+<code>list(family = "poisson")</code>.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -248,10 +254,10 @@ and "Which metrics survive a non-Gaussian response" in
 <dd><p>The <code>fold_metrics</code> of every model that
 ran, stacked, with a <code>model</code> column.</p></dd>
 
-<dt><code>gwr_cv</code>, <code>bayes_cv</code>, <code>rf_cv</code></dt>
-<dd><p>The full
-<code><a href="cv_gwr.html">cv_gwr()</a></code>, <code><a href="cv_bayes.html">cv_bayes()</a></code> and
-<code><a href="cv_rf.html">cv_rf()</a></code> result of each model that ran.</p></dd>
+<dt><code>gwr_cv</code>, <code>bayes_cv</code>, <code>rf_cv</code>, <code>gam_cv</code></dt>
+<dd><p>The
+full <code><a href="cv_gwr.html">cv_gwr()</a></code>, <code><a href="cv_bayes.html">cv_bayes()</a></code>,
+<code><a href="cv_rf.html">cv_rf()</a></code> and <code><a href="cv_gam.html">cv_gam()</a></code> result of each model that ran.</p></dd>
 
 
 </dl></div>
@@ -269,7 +275,7 @@ models that ran, <code>overall</code> therefore also carries the columns of
 the posterior predictive interval at each level, averaged across folds
 weighted by each fold's <code>n_pred</code>) and <code>mean_CRPS</code> (the
 continuous ranked probability score, lower is better).  They are <code>NA</code>
-on the GWR and RF rows, which produce point predictions and no draws, and
+on the GWR, RF and GAM rows, which produce point predictions and no draws, and
 absent when no Bayesian GP ran.  Read coverage against its nominal
 level: 0.95 at <code>coverage_95</code> is calibrated, well below it is
 overconfident, well above it is wider than it needs to be.</p>
@@ -315,9 +321,11 @@ every model, and <code><a href="plot_calibration.html">plot_calibration()</a></c
 intervals.</p>
 <p>Other cross-validation:
 <code><a href="cv_bayes.html">cv_bayes()</a></code>,
+<code><a href="cv_gam.html">cv_gam()</a></code>,
 <code><a href="cv_gwr.html">cv_gwr()</a></code>,
 <code><a href="cv_rf.html">cv_rf()</a></code>,
 <code><a href="cv_spatial.html">cv_spatial()</a></code>,
+<code><a href="model_outcomes.html">model_outcomes()</a></code>,
 <code><a href="plot_calibration.html">plot_calibration()</a></code>,
 <code><a href="plot_cv_metrics.html">plot_cv_metrics()</a></code></p></div>
     </div>

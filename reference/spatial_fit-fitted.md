@@ -32,7 +32,9 @@ without `newdata` report:
   [`brms::posterior_epred()`](https://mc-stan.org/rstantools/reference/posterior_epred.html),
   in the units of the response (see "The response's centre and scale" in
   [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md)).
-  These are in-sample values.
+  These are in-sample values;
+
+- a spatial GAM returns the expected response, in-sample.
 
 ## Usage
 
@@ -43,6 +45,9 @@ fitted(object, ...)
 # S3 method for class 'bayesian_fit'
 fitted(object, ...)
 
+# S3 method for class 'gam_fit'
+fitted(object, ...)
+
 # S3 method for class 'rf_fit'
 fitted(object, ...)
 ```
@@ -51,7 +56,7 @@ fitted(object, ...)
 
 - object:
 
-  A fitted `rf_fit`, `gwr_fit` or `bayesian_fit`.
+  A fitted `rf_fit`, `gwr_fit`, `gam_fit` or `bayesian_fit`.
 
 - ...:
 

@@ -393,28 +393,29 @@ dissimilarity along directions the model barely uses; see *Weights*.
 
 ## Models whose predictions depend on location
 
-For three kinds of model the prediction is a function of where the point
+For four kinds of model the prediction is a function of where the point
 is, not only of its covariates, so the index has to measure location
 too. Without that a prediction point far outside the training extent but
 with ordinary covariate values reads as *inside* the area of
 applicability, which is exactly the extrapolation this index exists to
-catch. `coords = "auto"` (the default) measures location for all three;
+catch. `coords = "auto"` (the default) measures location for all four;
 `coords = "no"` turns it off, with a logged caution; `coords = "yes"`
 measures it for any model, or for none.
 
 A GWR (`gwr_fit`) has coefficients that vary over the map, a Bayesian GP
-fit (`bayesian_fit`) has a Gaussian-process term in the coordinates, and
-a forest fitted with `include_coords = TRUE` splits on the coordinates.
-For these, and under `coords = "yes"`, location gets an index of its
-own, built like the predictor index but in the coordinates:
-`DI_location` is the distance to the nearest training point over the
-mean distance between training points; the training points' own values
-use the same folds; and the threshold is the same outlier-removed
-maximum. A prediction point is inside the AOA only if it is inside on
-both indices, and both DI columns are returned so the cause can be read
-off. Location is kept apart from the covariates because, as two more
-equally weighted columns, it would be diluted as covariates are added,
-and points well beyond the training extent would still read as inside.
+fit (`bayesian_fit`) has a Gaussian-process term in the coordinates, a
+spatial GAM (`gam_fit`) has a smooth surface over them, and a forest
+fitted with `include_coords = TRUE` splits on the coordinates. For
+these, and under `coords = "yes"`, location gets an index of its own,
+built like the predictor index but in the coordinates: `DI_location` is
+the distance to the nearest training point over the mean distance
+between training points; the training points' own values use the same
+folds; and the threshold is the same outlier-removed maximum. A
+prediction point is inside the AOA only if it is inside on both indices,
+and both DI columns are returned so the cause can be read off. Location
+is kept apart from the covariates because, as two more equally weighted
+columns, it would be diluted as covariates are added, and points well
+beyond the training extent would still read as inside.
 
 Inside the extent the index marks an unsampled gap only where the gap is
 wider than the distance its threshold allows, and that distance depends

@@ -129,6 +129,9 @@ reports that error as the reason every fold failed.
 warns and leaves such a column out.
 [`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md)
 takes a numeric or logical response.
+[`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+takes a count, a 0/1 or logical response, a proportion or a skewed
+positive one, under the `family` you name.
 [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md)
 takes a logical or 0/1 response under a family such as
 [`brms::bernoulli()`](https://paulbuerkner.com/brms/reference/brmsfamily.html),

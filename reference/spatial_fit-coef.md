@@ -3,12 +3,13 @@
 [`coef()`](https://rdrr.io/r/stats/coef.html) on a GWR returns the local
 coefficients, one row per observation and one column per term. On a
 Bayesian GP fit it returns the posterior summary of the global
-regression terms. A random forest has no coefficients, so
+regression terms, and on a spatial GAM the table of its linear terms. A
+random forest has no coefficients, so
 [`coef()`](https://rdrr.io/r/stats/coef.html) on an `rf_fit` always
 stops with an error rather than returning `NULL`; a forest's variable
 importance is in `fit$info$importance` (see
 [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md)).
-None of the three returns `NULL` (see "The coef() contract" in
+None of them returns `NULL` (see "The coef() contract" in
 [`new_spatial_fit()`](https://elkronos.github.io/gis_modeling_toolkit/reference/new_spatial_fit.md)).
 
 ## Usage
@@ -20,6 +21,9 @@ coef(object, se = FALSE, ...)
 # S3 method for class 'bayesian_fit'
 coef(object, ...)
 
+# S3 method for class 'gam_fit'
+coef(object, ...)
+
 # S3 method for class 'rf_fit'
 coef(object, ...)
 ```
@@ -28,7 +32,7 @@ coef(object, ...)
 
 - object:
 
-  A fitted `gwr_fit`, `bayesian_fit` or `rf_fit`.
+  A fitted `gwr_fit`, `bayesian_fit`, `gam_fit` or `rf_fit`.
 
 - se:
 
@@ -57,6 +61,12 @@ multiplied by the scale (see "The response's centre and scale" in
 [`brms::fixef()`](https://rdrr.io/pkg/nlme/man/fixed.effects.html) on
 `object$engine` answers on the scale brms was given. A missing brms or a
 failing `fixef()` call is an error.
+
+For a spatial GAM, a matrix with one row per linear term (estimate,
+standard error, test statistic and p-value) on the scale of the link:
+under a log link, [`exp()`](https://rdrr.io/r/base/Log.html) of a slope
+is a ratio. The predictors in `smooth_vars` and the surface have no
+single coefficient; see `plot(fit$engine)`.
 
 For a random forest, nothing: the call is an error.
 

@@ -278,8 +278,8 @@ has more than 5,000 cells holding a scored row while <span class="pkg">FNN</span
 be loaded or <span class="pkg">Matrix</span> is not installed, so <code>moran_i</code> and <code>moran_z</code>
 are <code>NA</code> there. Install <span class="pkg">Matrix</span>, or reinstall <span class="pkg">FNN</span>. Fields:
 <code>limit</code>, <code>levels</code> and <code>missing</code>.</p></li>
-<li><p><code>spatialkit_new_levels</code>. Raised by <code><a href="spatial_fit-predict.html">predict.bayesian_fit()</a></code>. Rows carry
-a level of a categorical predictor that the model was not fitted with,
+<li><p><code>spatialkit_new_levels</code>. Raised by <code><a href="spatial_fit-predict.html">predict.bayesian_fit()</a></code> and
+<code><a href="spatial_fit-predict.html">predict.gam_fit()</a></code>. Rows carry a level of a categorical predictor that the model was not fitted with,
 so their predictions are <code>NA</code>. The warning names the predictor, the
 levels and the number of rows.</p></li>
 <li><p><code>spatialkit_nndm_out_of_reach</code>. Raised by <code><a href="make_folds.html">make_folds()</a></code> with <code>method = "nndm"</code> or <code>"knndm"</code>. The prediction points sit nearer to the data than
@@ -334,6 +334,9 @@ two cells meet <code>min_cell_n</code>, or the points sit on one location.
 <code>attr(x, "bounds")</code> gives the floor, the ceiling and <code>ceiling_from</code>.
 Fields: <code>reason</code>, <code>n</code> and <code>min_cell_n</code>, and <code>obs_per_cell</code> for a ladder
 of sizes.</p></li>
+<li><p><code>spatialkit_outcomes_incomplete</code>. Raised by <code><a href="model_outcomes.html">model_outcomes()</a></code>. Some
+outcomes failed, or were scored on fewer folds than asked for. Read
+<code>status</code> and <code>error</code> in the result's <code>table</code>. Fields: <code>labels</code>.</p></li>
 <li><p><code>spatialkit_partition_unused</code>. Raised by <code><a href="get_voronoi_seeds.html">get_voronoi_seeds()</a></code> and
 <code><a href="voronoi_seeds_kmeans.html">voronoi_seeds_kmeans()</a></code>. Given a profile or a selection, the call also
 named a <code>partition</code>, <code>init</code> or density setting other than the

@@ -11,7 +11,9 @@ the response and the fitted values are both taken about that centre,
 so the residuals keep digits that rounding at the response's size
 would lose (see &quot;The local solve&quot; in ?fit_gwr_model);
 for a Bayesian GP they are in-sample, from the cached posterior
-expectation (spatial_fit-fitted).
+expectation (spatial_fit-fitted);
+for a spatial GAM they are in-sample, on the scale of the
+response whatever the link.
 residual_morans_i() tests them for spatial structure the
 model did not capture."><meta property="og:description" content="residuals() on a random forest, a GWR or a Bayesian GP fit returns
 the observed response minus fitted(), one value per training row:
@@ -25,7 +27,9 @@ the response and the fitted values are both taken about that centre,
 so the residuals keep digits that rounding at the response's size
 would lose (see &quot;The local solve&quot; in ?fit_gwr_model);
 for a Bayesian GP they are in-sample, from the cached posterior
-expectation (spatial_fit-fitted).
+expectation (spatial_fit-fitted);
+for a spatial GAM they are in-sample, on the scale of the
+response whatever the link.
 residual_morans_i() tests them for spatial structure the
 model did not capture."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
@@ -76,7 +80,7 @@ model did not capture."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Extract the residuals of a fitted model</h1>
-      <small class="dont-index">Source: <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-classes.R" class="external-link"><code>R/model-classes.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-rf.R" class="external-link"><code>R/model-rf.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-classes.R" class="external-link"><code>R/model-classes.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-gam.R" class="external-link"><code>R/model-gam.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-rf.R" class="external-link"><code>R/model-rf.R</code></a></small>
       <div class="d-none name"><code>spatial_fit-residuals.Rd</code></div>
     </div>
 
@@ -92,7 +96,9 @@ the response and the fitted values are both taken about that centre,
 so the residuals keep digits that rounding at the response's size
 would lose (see "The local solve" in <code><a href="fit_gwr_model.html">?fit_gwr_model</a></code>);</p></li>
 <li><p>for a Bayesian GP they are in-sample, from the cached posterior
-expectation (<a href="spatial_fit-fitted.html">spatial_fit-fitted</a>).</p></li>
+expectation (<a href="spatial_fit-fitted.html">spatial_fit-fitted</a>);</p></li>
+<li><p>for a spatial GAM they are in-sample, on the scale of the
+response whatever the link.</p></li>
 </ul><p><code><a href="residual_morans_i.html">residual_morans_i()</a></code> tests them for spatial structure the
 model did not capture.</p>
     </div>
@@ -105,6 +111,9 @@ model did not capture.</p>
 <span><span class="co"># S3 method for class 'bayesian_fit'</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/residuals.html" class="external-link">residuals</a></span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span>
 <span></span>
+<span><span class="co"># S3 method for class 'gam_fit'</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/residuals.html" class="external-link">residuals</a></span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
 <span><span class="co"># S3 method for class 'rf_fit'</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/residuals.html" class="external-link">residuals</a></span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -114,7 +123,7 @@ model did not capture.</p>
 
 
 <dl><dt id="arg-object">object<a class="anchor" aria-label="anchor" href="#arg-object"></a></dt>
-<dd><p>A fitted <code>rf_fit</code>, <code>gwr_fit</code> or
+<dd><p>A fitted <code>rf_fit</code>, <code>gwr_fit</code>, <code>gam_fit</code> or
 <code>bayesian_fit</code>.</p></dd>
 
 

@@ -19,7 +19,8 @@ a Bayesian GP returns the posterior expectation at the training
 locations, the column means of brms::posterior_epred(), in the
 units of the response (see &quot;The response's centre and scale&quot; in
 fit_bayesian_spatial_model()).  These are in-sample
-values.
+values;
+a spatial GAM returns the expected response, in-sample.
 
 "><meta property="og:description" content="fitted() on a random forest, a GWR or a Bayesian GP fit returns one
 value per training row, in the order of object$data_sf.  What the
@@ -41,7 +42,8 @@ a Bayesian GP returns the posterior expectation at the training
 locations, the column means of brms::posterior_epred(), in the
 units of the response (see &quot;The response's centre and scale&quot; in
 fit_bayesian_spatial_model()).  These are in-sample
-values.
+values;
+a spatial GAM returns the expected response, in-sample.
 
 "></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
@@ -92,7 +94,7 @@ values.
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Extract the fitted values of a fitted model</h1>
-      <small class="dont-index">Source: <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-classes.R" class="external-link"><code>R/model-classes.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-rf.R" class="external-link"><code>R/model-rf.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-classes.R" class="external-link"><code>R/model-classes.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-gam.R" class="external-link"><code>R/model-gam.R</code></a>, <a href="https://github.com/elkronos/gis_modeling_toolkit/blob/main/R/model-rf.R" class="external-link"><code>R/model-rf.R</code></a></small>
       <div class="d-none name"><code>spatial_fit-fitted.Rd</code></div>
     </div>
 
@@ -116,7 +118,8 @@ table instead;</p></li>
 locations, the column means of <code><a href="https://mc-stan.org/rstantools/reference/posterior_epred.html" class="external-link">brms::posterior_epred()</a></code>, in the
 units of the response (see "The response's centre and scale" in
 <code><a href="fit_bayesian_spatial_model.html">fit_bayesian_spatial_model()</a></code>).  These are in-sample
-values.</p></li>
+values;</p></li>
+<li><p>a spatial GAM returns the expected response, in-sample.</p></li>
 </ul></div>
 
     <div class="section level2">
@@ -125,6 +128,9 @@ values.</p></li>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/fitted.values.html" class="external-link">fitted</a></span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># S3 method for class 'bayesian_fit'</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/fitted.values.html" class="external-link">fitted</a></span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S3 method for class 'gam_fit'</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/fitted.values.html" class="external-link">fitted</a></span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># S3 method for class 'rf_fit'</span></span>
@@ -136,7 +142,7 @@ values.</p></li>
 
 
 <dl><dt id="arg-object">object<a class="anchor" aria-label="anchor" href="#arg-object"></a></dt>
-<dd><p>A fitted <code>rf_fit</code>, <code>gwr_fit</code> or
+<dd><p>A fitted <code>rf_fit</code>, <code>gwr_fit</code>, <code>gam_fit</code> or
 <code>bayesian_fit</code>.</p></dd>
 
 

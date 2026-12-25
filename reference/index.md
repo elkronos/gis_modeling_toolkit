@@ -134,14 +134,16 @@ pass them.
 
 ## Fit a model
 
-Random forest, GWR and Bayesian GP backends behind one `spatial_fit`
-class, the length-scale bounds the GP uses, and the constructor for a
-backend of your own.
+Random forest, GWR, spatial GAM and Bayesian GP backends behind one
+`spatial_fit` class, the length-scale bounds the GP uses, and the
+constructor for a backend of your own.
 
 - [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md)
   : Fit a random forest with ranger
 - [`fit_gwr_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.md)
   : Fit a geographically weighted regression (GWR)
+- [`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+  : Fit a spatial generalised additive model with mgcv
 - [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md)
   : Fit a Bayesian Gaussian-process regression with brms
 - [`gp_lengthscale_bounds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/gp_lengthscale_bounds.md)
@@ -157,11 +159,12 @@ backend of your own.
 [`predict()`](https://rdrr.io/r/stats/predict.html),
 [`fitted()`](https://rdrr.io/r/stats/fitted.values.html) and
 [`residuals()`](https://rdrr.io/r/stats/residuals.html) for each
-backend; and [`coef()`](https://rdrr.io/r/stats/coef.html) for GWR and
-the Bayesian GP, since a forest has no coefficients. A forest’s fitted
-values and residuals are out-of-bag.
+backend; and [`coef()`](https://rdrr.io/r/stats/coef.html) for all but
+the forest, which has no coefficients. A forest’s fitted values and
+residuals are out-of-bag.
 
 - [`print(`*`<spatial_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/print.spatial_fit.md)
+  [`print(`*`<gam_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/print.spatial_fit.md)
   [`print(`*`<rf_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/print.spatial_fit.md)
   : Print a fitted model
 - [`summary(`*`<spatial_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/summary.spatial_fit.md)
@@ -170,18 +173,22 @@ values and residuals are out-of-bag.
   : Plot a fitted spatial model
 - [`predict(`*`<gwr_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-predict.md)
   [`predict(`*`<bayesian_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-predict.md)
+  [`predict(`*`<gam_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-predict.md)
   [`predict(`*`<rf_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-predict.md)
   : Predict from a fitted model
 - [`fitted(`*`<gwr_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-fitted.md)
   [`fitted(`*`<bayesian_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-fitted.md)
+  [`fitted(`*`<gam_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-fitted.md)
   [`fitted(`*`<rf_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-fitted.md)
   : Extract the fitted values of a fitted model
 - [`residuals(`*`<gwr_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-residuals.md)
   [`residuals(`*`<bayesian_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-residuals.md)
+  [`residuals(`*`<gam_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-residuals.md)
   [`residuals(`*`<rf_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-residuals.md)
   : Extract the residuals of a fitted model
 - [`coef(`*`<gwr_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-coef.md)
   [`coef(`*`<bayesian_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-coef.md)
+  [`coef(`*`<gam_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-coef.md)
   [`coef(`*`<rf_fit>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-coef.md)
   : Extract the coefficients of a fitted model
 
@@ -211,7 +218,8 @@ also score rows you held out, passed as `newdata`.
 ## Cross-validate and compare
 
 Score a model on held-out blocks, compare backends on the same folds,
-and plot the per-fold spread and interval calibration.
+model many outcomes in one call, and plot the per-fold spread and
+interval calibration.
 
 - [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md)
   : Cross-validate any learner with spatial folds
@@ -219,10 +227,15 @@ and plot the per-fold spread and interval calibration.
   : Cross-validate a random forest with spatial folds
 - [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md)
   : Cross-validate a GWR with spatial folds
+- [`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md)
+  : Cross-validate a spatial GAM
 - [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)
   : Cross-validate a Bayesian GP with spatial folds
 - [`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md)
   : Compare models on the same cross-validation folds
+- [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+  [`print(`*`<outcome_models>`*`)`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+  : Model many outcomes in one call
 - [`plot_cv_metrics()`](https://elkronos.github.io/gis_modeling_toolkit/reference/plot_cv_metrics.md)
   : Plot one cross-validation metric fold by fold
 - [`plot_calibration()`](https://elkronos.github.io/gis_modeling_toolkit/reference/plot_calibration.md)

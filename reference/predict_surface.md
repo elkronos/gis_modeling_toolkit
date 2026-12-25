@@ -87,8 +87,9 @@ predict_surface(
   [`predict()`](https://rdrr.io/r/stats/predict.html) returns, and those
   are of the expected value by default (`type = "epred"`): the
   uncertainty of the mean surface, not of a new observation, which also
-  carries the observation noise. For the predictive SD, the one that
-  goes with prediction intervals and
+  carries the observation noise. A `gwr_fit` and a `gam_fit` likewise
+  give the standard error of the fitted value. For the Bayesian
+  predictive SD, the one that goes with prediction intervals and
   [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)'s
   calibration, pass `type = "predict"` as well.
 

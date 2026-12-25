@@ -71,13 +71,13 @@ pooled cell values at 12, 62 and 140 Voronoi cells, where 62 is the
 default
 count](https://raw.githubusercontent.com/elkronos/gis_modeling_toolkit/main/man/figures/readme-resolution.png) 
 
-The second half of the package tests the result. Three model backends
-(random forest, GWR and a Bayesian GP) sit behind one `spatial_fit`
-class, so they can be scored on the same folds. Cross-validation holds
-out whole blocks, of a grid by default, which can be sized from the
-data’s own autocorrelation range or matched to the locations a map will
-predict at. An area-of-applicability estimate marks where the resulting
-score applies. All of it is built on
+The second half of the package tests the result. Four model backends
+(random forest, GWR, a spatial GAM and a Bayesian GP) sit behind one
+`spatial_fit` class, so they can be scored on the same folds.
+Cross-validation holds out whole blocks, of a grid by default, which can
+be sized from the data’s own autocorrelation range or matched to the
+locations a map will predict at. An area-of-applicability estimate marks
+where the resulting score applies. All of it is built on
 [`sf`](https://r-spatial.github.io/sf/), and each function that measures
 a distance moves a lon/lat layer into a projected CRS first.
 
@@ -92,19 +92,20 @@ right](https://raw.githubusercontent.com/elkronos/gis_modeling_toolkit/main/man/
 
 ## Scope
 
-- **Regression, with one exception.**
+- **Response types.**
   [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md)
   and
   [`fit_gwr_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.md)
   fit a numeric response and refuse a logical, factor or character one;
   [`fit_gwr_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.md)
-  also refuses an integer-coded two-valued response and points to
-  [`GWmodel::ggwr.basic()`](https://rdrr.io/pkg/GWmodel/man/ggwr.basic.html).
-  The exception is
-  [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md),
-  which also fits a binary response under
-  [`brms::bernoulli()`](https://paulbuerkner.com/brms/reference/brmsfamily.html),
-  and a factor or character response under
+  also refuses an integer-coded two-valued response.
+  [`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+  fits counts, 0/1, proportions and skewed positive responses through
+  `family`, and
+  [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+  runs it, or any other backend, over many outcomes.
+  [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md)
+  also fits a factor or character response under
   [`brms::categorical()`](https://paulbuerkner.com/brms/reference/brmsfamily.html)
   or an ordinal family.
   [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)

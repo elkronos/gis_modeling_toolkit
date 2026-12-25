@@ -22,7 +22,10 @@ training row:
 
 - for a Bayesian GP they are in-sample, from the cached posterior
   expectation
-  ([spatial_fit-fitted](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-fitted.md)).
+  ([spatial_fit-fitted](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-fitted.md));
+
+- for a spatial GAM they are in-sample, on the scale of the response
+  whatever the link.
 
 [`residual_morans_i()`](https://elkronos.github.io/gis_modeling_toolkit/reference/residual_morans_i.md)
 tests them for spatial structure the model did not capture.
@@ -36,6 +39,9 @@ residuals(object, ...)
 # S3 method for class 'bayesian_fit'
 residuals(object, ...)
 
+# S3 method for class 'gam_fit'
+residuals(object, ...)
+
 # S3 method for class 'rf_fit'
 residuals(object, ...)
 ```
@@ -44,7 +50,7 @@ residuals(object, ...)
 
 - object:
 
-  A fitted `rf_fit`, `gwr_fit` or `bayesian_fit`.
+  A fitted `rf_fit`, `gwr_fit`, `gam_fit` or `bayesian_fit`.
 
 - ...:
 

@@ -18,13 +18,16 @@ kernels, diagnostics and forward selection follow 'GWmodel'; Lu et al.
 ), Bayesian Gaussian process regression (via 'brms', using the Hilbert
 space approximation of Riutort-Mayol et al. (2023)
 [doi:10.1007/s11222-022-10167-2](https://doi.org/10.1007/s11222-022-10167-2)
+), spatial generalised additive models for continuous, count, binary and
+other responses (via 'mgcv'; Wood (2011)
+[doi:10.1111/j.1467-9868.2010.00749.x](https://doi.org/10.1111/j.1467-9868.2010.00749.x)
 ) and random forests (via 'ranger', with the permutation importance of
 Strobl et al. (2007)
 [doi:10.1186/1471-2105-8-25](https://doi.org/10.1186/1471-2105-8-25) ),
 each behind one S3 class with consistent predict, fitted, residuals and
-plot methods. Provides spatial cross-validation with random, block,
-buffered, leave-location-out and nearest-neighbour distance-matched
-folds (Milà et al. (2022)
+plot methods, and models many outcomes in one call. Provides spatial
+cross-validation with random, block, buffered, leave-location-out and
+nearest-neighbour distance-matched folds (Milà et al. (2022)
 [doi:10.1111/2041-210X.13851](https://doi.org/10.1111/2041-210X.13851) ;
 Linnenbrink et al. (2024)
 [doi:10.5194/gmd-17-5897-2024](https://doi.org/10.5194/gmd-17-5897-2024)
@@ -151,7 +154,9 @@ your question needs, in this order.
     [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md)
     (random forest),
     [`fit_gwr_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.md)
-    (GWR, coefficients that vary across the map) and
+    (GWR, coefficients that vary across the map),
+    [`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+    (spatial GAM, for counts, 0/1 and other response types) and
     [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md)
     (Bayesian GP) return a `spatial_fit` with
     [`predict()`](https://rdrr.io/r/stats/predict.html),
@@ -159,8 +164,8 @@ your question needs, in this order.
     [`residuals()`](https://rdrr.io/r/stats/residuals.html),
     [`summary()`](https://rdrr.io/r/base/summary.html) and
     [`plot()`](https://rdrr.io/r/graphics/plot.default.html) methods,
-    and [`coef()`](https://rdrr.io/r/stats/coef.html) for GWR and the
-    Bayesian GP.
+    and [`coef()`](https://rdrr.io/r/stats/coef.html) for all but the
+    forest.
     [`new_spatial_fit()`](https://elkronos.github.io/gis_modeling_toolkit/reference/new_spatial_fit.md)
     builds a backend of your own.
     [`model_metrics()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_metrics.md),
@@ -174,12 +179,15 @@ your question needs, in this order.
 8.  **Cross-validate and compare.**
     [`cv_rf()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_rf.md),
     [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md),
+    [`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md),
     [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)
     and
     [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md),
     which takes any learner, score a model on held-out blocks;
     [`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md)
-    scores several backends on one set of folds. Articles:
+    scores several backends on one set of folds, and
+    [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+    models many outcomes on one set of folds. Articles:
     [`vignette("spatial-cross-validation")`](https://elkronos.github.io/gis_modeling_toolkit/articles/spatial-cross-validation.md)
     and
     [`vignette("models")`](https://elkronos.github.io/gis_modeling_toolkit/articles/models.md).

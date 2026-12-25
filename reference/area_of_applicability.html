@@ -457,17 +457,18 @@ overstates dissimilarity along directions the model barely uses; see
     <h2 id="models-whose-predictions-depend-on-location">Models whose predictions depend on location<a class="anchor" aria-label="anchor" href="#models-whose-predictions-depend-on-location"></a></h2>
 
 
-<p>For three kinds of model the prediction is a function of where the point
+<p>For four kinds of model the prediction is a function of where the point
 is, not only of its covariates, so the index has to measure location too.
 Without that a prediction point far outside the training extent but with
 ordinary covariate values reads as <em>inside</em> the area of
 applicability, which is exactly the extrapolation this index exists to
 catch.  <code>coords = "auto"</code> (the default) measures location for all
-three; <code>coords = "no"</code> turns it off, with a logged caution;
+four; <code>coords = "no"</code> turns it off, with a logged caution;
 <code>coords = "yes"</code> measures it for any model, or for none.</p>
 <p>A GWR (<code>gwr_fit</code>) has coefficients that vary over the map, a
 Bayesian GP fit (<code>bayesian_fit</code>) has a Gaussian-process term in the
-coordinates, and a forest fitted with <code>include_coords = TRUE</code> splits
+coordinates, a spatial GAM (<code>gam_fit</code>) has a smooth surface over
+them, and a forest fitted with <code>include_coords = TRUE</code> splits
 on the coordinates.  For these, and under <code>coords = "yes"</code>, location
 gets an index of its own, built like the predictor index but in the
 coordinates:

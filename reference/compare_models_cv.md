@@ -25,7 +25,8 @@ compare_models_cv(
   quiet = FALSE,
   block_size = NULL,
   auto_range = FALSE,
-  metrics = NULL
+  metrics = NULL,
+  gam_args = list()
 )
 ```
 
@@ -47,13 +48,13 @@ compare_models_cv(
 
 - models:
 
-  Character vector: any subset of `c("GWR", "Bayesian", "RF")`, in any
-  order. Each is cross-validated on the same `folds`. Names outside that
-  set raise a warning and are dropped; if nothing recognised remains,
-  this is an error. A recognised model whose backend package is not
-  installed is dropped with a message, so the call still returns the
-  models that could run. If none of the requested backends is installed,
-  the call stops with `"no viable models."`. Guard with
+  Character vector: any subset of `c("GWR", "Bayesian", "RF", "GAM")`,
+  in any order. Each is cross-validated on the same `folds`. Names
+  outside that set raise a warning and are dropped; if nothing
+  recognised remains, this is an error. A recognised model whose backend
+  package is not installed is dropped with a message, so the call still
+  returns the models that could run. If none of the requested backends
+  is installed, the call stops with `"no viable models."`. Guard with
   [`requireNamespace()`](https://rdrr.io/r/base/ns-load.html) when the
   model set is not known in advance.
 
@@ -185,6 +186,12 @@ compare_models_cv(
   and, in `overall`, on the same rows (see Value), the columns are
   comparable across rows of `overall`.
 
+- gam_args:
+
+  Extra arguments for
+  [`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md),
+  such as `list(family = "poisson")`.
+
 ## Value
 
 A list with these elements:
@@ -207,13 +214,14 @@ A list with these elements:
   The `fold_metrics` of every model that ran, stacked, with a `model`
   column.
 
-- `gwr_cv`, `bayes_cv`, `rf_cv`:
+- `gwr_cv`, `bayes_cv`, `rf_cv`, `gam_cv`:
 
   The full
   [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md),
-  [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)
-  and
+  [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md),
   [`cv_rf()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_rf.md)
+  and
+  [`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md)
   result of each model that ran.
 
 ## Coverage and CRPS in the overall table
@@ -227,11 +235,11 @@ that ran, `overall` therefore also carries the columns of
 `coverage_95` (the share of held-out rows inside the posterior
 predictive interval at each level, averaged across folds weighted by
 each fold's `n_pred`) and `mean_CRPS` (the continuous ranked probability
-score, lower is better). They are `NA` on the GWR and RF rows, which
-produce point predictions and no draws, and absent when no Bayesian GP
-ran. Read coverage against its nominal level: 0.95 at `coverage_95` is
-calibrated, well below it is overconfident, well above it is wider than
-it needs to be.
+score, lower is better). They are `NA` on the GWR, RF and GAM rows,
+which produce point predictions and no draws, and absent when no
+Bayesian GP ran. Read coverage against its nominal level: 0.95 at
+`coverage_95` is calibrated, well below it is overconfident, well above
+it is wider than it needs to be.
 
 ## Rows the overall table is computed on
 
@@ -277,9 +285,11 @@ for the Bayesian GP's intervals.
 
 Other cross-validation:
 [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md),
+[`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md),
 [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md),
 [`cv_rf()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_rf.md),
 [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md),
+[`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md),
 [`plot_calibration()`](https://elkronos.github.io/gis_modeling_toolkit/reference/plot_calibration.md),
 [`plot_cv_metrics()`](https://elkronos.github.io/gis_modeling_toolkit/reference/plot_cv_metrics.md)
 

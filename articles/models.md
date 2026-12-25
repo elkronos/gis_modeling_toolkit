@@ -3,10 +3,11 @@
 A cross-validated score says how far the predictions fell from held-out
 values. It does not say whether the model left spatial structure in its
 residuals, or at which locations the score applies. This article fits
-the random forest and GWR on one simulated field and shows the code for
-the Bayesian GP, writes a backend of its own, scores them on the same
-folds, and then answers those two questions. It also shows how to choose
-predictors without letting the choice see the held-out rows.
+the random forest, GWR and a spatial GAM on one simulated field and
+shows the code for the Bayesian GP, writes a backend of its own, scores
+them on the same folds, and then answers those two questions. It also
+shows how to choose predictors without letting the choice see the
+held-out rows.
 
 *This article needs four optional packages: `ranger` for the random
 forest, `sp` for GWR, `gstat` for the autocorrelation ranges and
@@ -15,7 +16,7 @@ is shown but not run.*
 
 ## Choosing a backend
 
-The package fits three backends behind one `spatial_fit` class, so the
+The package fits four backends behind one `spatial_fit` class, so the
 functions that check, compare and map a fit take any of them.
 [`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md)
 scores them on the same folds. Before running it, pick the candidates by
@@ -25,15 +26,16 @@ what each backend gives you:
 |----|----|----|
 | Random forest, [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md) | nonlinear effects and interactions you do not write down; permutation importance in place of coefficients | `ranger` |
 | GWR, [`fit_gwr_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.md) | coefficients that vary across the map, which you can map and interpret | `sp` |
+| Spatial GAM, [`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md) | a smooth surface plus predictor effects for a continuous, count, 0/1, proportion or skewed response through `family`, in seconds; many outcomes at once with [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md) | `mgcv` |
 | Bayesian GP, [`fit_bayesian_spatial_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md) | a posterior distribution: predictive intervals, a standard error for each point of a surface, and the continuous ranked probability score (CRPS); count, binary, ordinal and categorical responses through `family` | `brms` and a C++ toolchain |
 
 The random forest is the cheapest to fit and to cross-validate. Each
 fold of
 [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)
 is a full MCMC (Markov chain Monte Carlo) run, so the Bayesian GP is by
-far the slowest of the three, with GWR between them.
+far the slowest of the four, with GWR and the GAM between them.
 
-No backend fixes folds that are wrong for the map. All three can predict
+No backend fixes folds that are wrong for the map. All four can predict
 from location, the forest when it is given the coordinates, so the fold
 scheme has to match the distances the map predicts at before a
 comparison of backends means anything;
@@ -66,7 +68,7 @@ xy$z  <- 1.5 * xy$a + field + rnorm(n, sd = 0.3)
 pts   <- st_as_sf(xy, coords = c("x", "y"), crs = 32632)
 ```
 
-## The three backends
+## The backends
 
 ### Random forest
 
@@ -155,6 +157,71 @@ would resolve it. “What the basis resolves” on
 explains the floor. `predictor_vars = character(0)` fits a GP with an
 intercept alone, which shows how much of the surface the spatial term
 carries without the predictors.
+
+### Spatial GAM, for counts and other response types
+
+The spatial GAM adds a smooth surface over the coordinates to the
+predictors. `family` says what kind of response it is. Here is a count
+driven by the same predictor and field:
+
+``` r
+
+pts$cases <- rpois(n, exp(0.5 + 0.4 * pts$a + 0.5 * field))
+gam <- fit_gam_model(pts, "cases", c("a", "b"), family = "poisson")
+gam
+```
+
+    ## <Spatial GAM (mgcv)> spatial model fit
+    ##   Formula : cases ~ a + b + s(..x, ..y, k = 100)
+    ##   Family  : poisson (link = log)
+    ##   n       : 350
+    ##   CRS     : EPSG:32632
+    ##   Surface : 28.6 of at most 99 degrees of freedom
+    ##   Deviance explained: 40.3%
+
+``` r
+
+coef(gam)
+```
+
+    ##               Estimate Std. Error    z value     Pr(>|z|)
+    ## (Intercept) 0.66392138 0.04028363 16.4811709 5.010500e-61
+    ## a           0.40889319 0.03751806 10.8985699 1.170830e-27
+    ## b           0.02899533 0.03617297  0.8015745 4.227991e-01
+
+The coefficients are on the log scale, so
+[`exp()`](https://rdrr.io/r/base/Log.html) of a slope is the ratio by
+which the expected count changes per unit of the predictor.
+
+### Many outcomes at once
+
+[`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+takes a table with one row per outcome, builds one set of spatial folds,
+and scores and fits every model on it. An outcome that fails is reported
+in the table and does not stop the rest. `parallel = 4` runs four
+outcomes at a time.
+
+``` r
+
+pts$high <- as.integer(pts$z > 1)
+res <- model_outcomes(
+  pts,
+  data.frame(response_var = c("z", "cases", "high"),
+             family       = c("gaussian", "poisson", "binomial")),
+  predictor_vars = c("a", "b"), k = 4, quiet = TRUE)
+res
+```
+
+    ## <outcome_models> 3 model(s): 3 ok, 0 partial, 0 failed
+    ##  label model   family status   n n_pred  RMSE   MAE     R2
+    ##      z   GAM gaussian     ok 350    350 1.104 0.875 0.6581
+    ##  cases   GAM  poisson     ok 350    350 2.104 1.533 0.0698
+    ##   high   GAM binomial     ok 350    350 0.351 0.217 0.4665
+    ## RMSE and MAE are in each response's own units.
+
+RMSE is in each response’s own units, so it does not rank one outcome
+against another. `res$fits$cases` is the fitted model for the counts,
+and `res$cv$cases` its cross-validation.
 
 ## Writing your own backend
 

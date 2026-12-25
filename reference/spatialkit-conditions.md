@@ -350,7 +350,9 @@ condition that carries only its message.
   `limit`, `levels` and `missing`.
 
 - `spatialkit_new_levels`. Raised by
-  [`predict.bayesian_fit()`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-predict.md).
+  [`predict.bayesian_fit()`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-predict.md)
+  and
+  [`predict.gam_fit()`](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-predict.md).
   Rows carry a level of a categorical predictor that the model was not
   fitted with, so their predictions are `NA`. The warning names the
   predictor, the levels and the number of rows.
@@ -438,6 +440,11 @@ condition that carries only its message.
   `attr(x, "bounds")` gives the floor, the ceiling and `ceiling_from`.
   Fields: `reason`, `n` and `min_cell_n`, and `obs_per_cell` for a
   ladder of sizes.
+
+- `spatialkit_outcomes_incomplete`. Raised by
+  [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md).
+  Some outcomes failed, or were scored on fewer folds than asked for.
+  Read `status` and `error` in the result's `table`. Fields: `labels`.
 
 - `spatialkit_partition_unused`. Raised by
   [`get_voronoi_seeds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/get_voronoi_seeds.md)

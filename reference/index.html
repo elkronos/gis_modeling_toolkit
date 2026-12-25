@@ -365,7 +365,7 @@
       </dl></div><div class="section level2">
       <h2 id="fit-a-model">Fit a model<a class="anchor" aria-label="anchor" href="#fit-a-model"></a></h2>
 
-      <div class="section-desc"><p>Random forest, GWR and Bayesian GP backends behind one <code>spatial_fit</code> class, the length-scale bounds the GP uses, and the constructor for a backend of your own.</p></div>
+      <div class="section-desc"><p>Random forest, GWR, spatial GAM and Bayesian GP backends behind one <code>spatial_fit</code> class, the length-scale bounds the GP uses, and the constructor for a backend of your own.</p></div>
 
       <dl></dl></div><div class="section level2">
 
@@ -385,6 +385,13 @@
 
         </dt>
         <dd>Fit a geographically weighted regression (GWR)</dd>
+
+        <dt>
+
+          <code><a href="fit_gam_model.html">fit_gam_model()</a></code>
+
+        </dt>
+        <dd>Fit a spatial generalised additive model with mgcv</dd>
 
         <dt>
 
@@ -409,7 +416,7 @@
       </dl></div><div class="section level2">
       <h2 id="use-a-fitted-model">Use a fitted model<a class="anchor" aria-label="anchor" href="#use-a-fitted-model"></a></h2>
 
-      <div class="section-desc"><p><code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code>, <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> and <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> for any fit; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, <code><a href="https://rdrr.io/r/stats/fitted.values.html" class="external-link">fitted()</a></code> and <code><a href="https://rdrr.io/r/stats/residuals.html" class="external-link">residuals()</a></code> for each backend; and <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code> for GWR and the Bayesian GP, since a forest has no coefficients. A forest’s fitted values and residuals are out-of-bag.</p></div>
+      <div class="section-desc"><p><code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code>, <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> and <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> for any fit; <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>, <code><a href="https://rdrr.io/r/stats/fitted.values.html" class="external-link">fitted()</a></code> and <code><a href="https://rdrr.io/r/stats/residuals.html" class="external-link">residuals()</a></code> for each backend; and <code><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef()</a></code> for all but the forest, which has no coefficients. A forest’s fitted values and residuals are out-of-bag.</p></div>
 
       <dl></dl></div><div class="section level2">
 
@@ -418,7 +425,7 @@
 
       <dl><dt>
 
-          <code><a href="print.spatial_fit.html">print(<i>&lt;spatial_fit&gt;</i>)</a></code> <code><a href="print.spatial_fit.html">print(<i>&lt;rf_fit&gt;</i>)</a></code>
+          <code><a href="print.spatial_fit.html">print(<i>&lt;spatial_fit&gt;</i>)</a></code> <code><a href="print.spatial_fit.html">print(<i>&lt;gam_fit&gt;</i>)</a></code> <code><a href="print.spatial_fit.html">print(<i>&lt;rf_fit&gt;</i>)</a></code>
 
         </dt>
         <dd>Print a fitted model</dd>
@@ -439,28 +446,28 @@
 
         <dt>
 
-          <code><a href="spatial_fit-predict.html">predict(<i>&lt;gwr_fit&gt;</i>)</a></code> <code><a href="spatial_fit-predict.html">predict(<i>&lt;bayesian_fit&gt;</i>)</a></code> <code><a href="spatial_fit-predict.html">predict(<i>&lt;rf_fit&gt;</i>)</a></code>
+          <code><a href="spatial_fit-predict.html">predict(<i>&lt;gwr_fit&gt;</i>)</a></code> <code><a href="spatial_fit-predict.html">predict(<i>&lt;bayesian_fit&gt;</i>)</a></code> <code><a href="spatial_fit-predict.html">predict(<i>&lt;gam_fit&gt;</i>)</a></code> <code><a href="spatial_fit-predict.html">predict(<i>&lt;rf_fit&gt;</i>)</a></code>
 
         </dt>
         <dd>Predict from a fitted model</dd>
 
         <dt>
 
-          <code><a href="spatial_fit-fitted.html">fitted(<i>&lt;gwr_fit&gt;</i>)</a></code> <code><a href="spatial_fit-fitted.html">fitted(<i>&lt;bayesian_fit&gt;</i>)</a></code> <code><a href="spatial_fit-fitted.html">fitted(<i>&lt;rf_fit&gt;</i>)</a></code>
+          <code><a href="spatial_fit-fitted.html">fitted(<i>&lt;gwr_fit&gt;</i>)</a></code> <code><a href="spatial_fit-fitted.html">fitted(<i>&lt;bayesian_fit&gt;</i>)</a></code> <code><a href="spatial_fit-fitted.html">fitted(<i>&lt;gam_fit&gt;</i>)</a></code> <code><a href="spatial_fit-fitted.html">fitted(<i>&lt;rf_fit&gt;</i>)</a></code>
 
         </dt>
         <dd>Extract the fitted values of a fitted model</dd>
 
         <dt>
 
-          <code><a href="spatial_fit-residuals.html">residuals(<i>&lt;gwr_fit&gt;</i>)</a></code> <code><a href="spatial_fit-residuals.html">residuals(<i>&lt;bayesian_fit&gt;</i>)</a></code> <code><a href="spatial_fit-residuals.html">residuals(<i>&lt;rf_fit&gt;</i>)</a></code>
+          <code><a href="spatial_fit-residuals.html">residuals(<i>&lt;gwr_fit&gt;</i>)</a></code> <code><a href="spatial_fit-residuals.html">residuals(<i>&lt;bayesian_fit&gt;</i>)</a></code> <code><a href="spatial_fit-residuals.html">residuals(<i>&lt;gam_fit&gt;</i>)</a></code> <code><a href="spatial_fit-residuals.html">residuals(<i>&lt;rf_fit&gt;</i>)</a></code>
 
         </dt>
         <dd>Extract the residuals of a fitted model</dd>
 
         <dt>
 
-          <code><a href="spatial_fit-coef.html">coef(<i>&lt;gwr_fit&gt;</i>)</a></code> <code><a href="spatial_fit-coef.html">coef(<i>&lt;bayesian_fit&gt;</i>)</a></code> <code><a href="spatial_fit-coef.html">coef(<i>&lt;rf_fit&gt;</i>)</a></code>
+          <code><a href="spatial_fit-coef.html">coef(<i>&lt;gwr_fit&gt;</i>)</a></code> <code><a href="spatial_fit-coef.html">coef(<i>&lt;bayesian_fit&gt;</i>)</a></code> <code><a href="spatial_fit-coef.html">coef(<i>&lt;gam_fit&gt;</i>)</a></code> <code><a href="spatial_fit-coef.html">coef(<i>&lt;rf_fit&gt;</i>)</a></code>
 
         </dt>
         <dd>Extract the coefficients of a fitted model</dd>
@@ -511,7 +518,7 @@
       </dl></div><div class="section level2">
       <h2 id="cross-validate-and-compare">Cross-validate and compare<a class="anchor" aria-label="anchor" href="#cross-validate-and-compare"></a></h2>
 
-      <div class="section-desc"><p>Score a model on held-out blocks, compare backends on the same folds, and plot the per-fold spread and interval calibration.</p></div>
+      <div class="section-desc"><p>Score a model on held-out blocks, compare backends on the same folds, model many outcomes in one call, and plot the per-fold spread and interval calibration.</p></div>
 
       <dl></dl></div><div class="section level2">
 
@@ -541,6 +548,13 @@
 
         <dt>
 
+          <code><a href="cv_gam.html">cv_gam()</a></code>
+
+        </dt>
+        <dd>Cross-validate a spatial GAM</dd>
+
+        <dt>
+
           <code><a href="cv_bayes.html">cv_bayes()</a></code>
 
         </dt>
@@ -552,6 +566,13 @@
 
         </dt>
         <dd>Compare models on the same cross-validation folds</dd>
+
+        <dt>
+
+          <code><a href="model_outcomes.html">model_outcomes()</a></code> <code><a href="model_outcomes.html">print(<i>&lt;outcome_models&gt;</i>)</a></code>
+
+        </dt>
+        <dd>Model many outcomes in one call</dd>
 
         <dt>
 

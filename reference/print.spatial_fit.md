@@ -14,6 +14,9 @@ then lines for the backend:
   When a predictor is an unordered factor or a character column, a line
   says how ranger was told to split it;
 
+- a spatial GAM (`gam_fit`): the family and link, the degrees of freedom
+  the surface uses and the deviance explained;
+
 - a GWR (`gwr_fit`): the bandwidth (a count of neighbours, or a distance
   with the CRS's unit), the kernel, the AICc, the effective number of
   parameters and, when any local window is of deficient rank, the number
@@ -40,6 +43,9 @@ an out-of-sample score, and neither of those is a spatial one.
 
 ``` r
 # S3 method for class 'spatial_fit'
+print(x, ...)
+
+# S3 method for class 'gam_fit'
 print(x, ...)
 
 # S3 method for class 'rf_fit'

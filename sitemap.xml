@@ -31,6 +31,7 @@
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/create_voronoi_polygons.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/cv_block_size_sweep.html</loc></url>
+<url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/cv_rf.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.html</loc></url>
@@ -40,6 +41,7 @@
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/evaluate_insample.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.html</loc></url>
+<url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gwr_model.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.html</loc></url>
@@ -51,6 +53,7 @@
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/kriging_adequacy.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/model_metrics.html</loc></url>
+<url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/new_spatial_fit.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/plot.aoa.html</loc></url>
 <url><loc>https://elkronos.github.io/gis_modeling_toolkit/reference/plot.feature_selection.html</loc></url>

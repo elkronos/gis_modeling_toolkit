@@ -84,6 +84,7 @@
 <p>The test suite covers the geometry and tessellation pipeline, every exported function, and regression tests for the statistical internals: the variance of Moran’s I and its sparse-weights path, the alignment of folds and row IDs in cross-validation, CRPS, hex-grid sizing, the choice of CRS at wide extents, and the CRS and <code>NA</code> alignment of predictions, among others. A test that needs an optional package skips when that package is absent.</p>
 <p>The <code>backends</code> job in <code>.github/workflows/R-CMD-check.yaml</code> installs the optional model backends and most other optional packages, but not <code>brms</code>, so a green run there means the guarded paths ran. The Stan smoke tests also need the <code>SPATIALKIT_TEST_BRMS</code> environment variable, which only the weekly <code>check-brms</code> workflow sets, so they do not run in the matrix even where <code>brms</code> is installed.</p>
 <p>macOS is not in the matrix, because GitHub fails a run when it has no Mac for it. Run the <code>check-macos</code> workflow by hand (Actions &gt; check-macos &gt; Run workflow) before a release, or after a change that may behave differently there.</p>
+<p>A job can also fail because its machine was missing, went away or stalled. The <code>retry-lost-jobs</code> workflow runs such a job again by itself, so a red check of that kind usually clears without a new push. A step that fails on its own is never retried. A job that hits its time limit three times stays failed, since that points to a check that hangs.</p>
 </div>
 </div>
 </div>

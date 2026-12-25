@@ -114,10 +114,11 @@ held-out rows apart from their training data.
 </dd>
 <dt><span id="backend">backend</span></dt>
 <dd>
-One of the three model fitters behind the <code>spatial_fit</code>
-class: the random forest (<code><a href="../reference/fit_rf_model.html">fit_rf_model()</a></code>), GWR
-(geographically weighted regression, <code><a href="../reference/fit_gwr_model.html">fit_gwr_model()</a></code>) and
-the Bayesian GP (a Bayesian model with a Gaussian-process term in the
+One of the four model fitters behind the <code>spatial_fit</code> class:
+the random forest (<code><a href="../reference/fit_rf_model.html">fit_rf_model()</a></code>), GWR (geographically
+weighted regression, <code><a href="../reference/fit_gwr_model.html">fit_gwr_model()</a></code>), the spatial GAM
+(generalised additive model, <code><a href="../reference/fit_gam_model.html">fit_gam_model()</a></code>) and the
+Bayesian GP (a Bayesian model with a Gaussian-process term in the
 coordinates, <code><a href="../reference/fit_bayesian_spatial_model.html">fit_bayesian_spatial_model()</a></code>).
 <code><a href="../reference/new_spatial_fit.html">new_spatial_fit()</a></code> wraps a model of your own in the same
 class.
