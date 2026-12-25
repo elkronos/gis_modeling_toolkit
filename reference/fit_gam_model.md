@@ -86,7 +86,9 @@ fit. `$info` carries `family` and `link`, `engine` (`"gam"` or `"bam"`),
 `smooth_vars`, `spatial_k` and `spatial_edf` (the effective degrees of
 freedom the surface uses, at most `spatial_k - 1`),
 `deviance_explained`, `converged`, `coord_centre` and `coord_scale`,
-`predictor_levels` and `n_dropped`.
+`predictor_levels`, `predictor_centre` (the values taken off predictors
+with a large offset before fitting; `$engine` holds the coefficients of
+the centred ones) and `n_dropped`.
 
 ## The model
 
@@ -99,16 +101,17 @@ divided by one common scale before fitting.
 
 Below 2000 rows the model is fitted with
 [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html), and from 2000
-with `mgcv::bam(discrete = TRUE)`, which rounds the covariates to a fine
-grid to save time (Wood et al. 2017). `engine` overrides this.
+with [`mgcv::bam()`](https://rdrr.io/pkg/mgcv/man/bam.html), which
+rounds each covariate to a grid of at most 10,000 values to save time
+(Wood et al. 2017). `engine` overrides this.
 
 ## Size of the spatial basis
 
 `spatial_k` is an upper limit on how detailed the surface can be; the
 penalty decides how much of it is used. `NULL` takes a third of the
-distinct locations, at most 100. When the surface uses more than 90
-percent of the limit, a line in the log says so: refit with a larger
-`spatial_k`.
+distinct locations, at least 4 and at most 100. When the surface uses
+more than 90 percent of the limit, a line in the log says so: refit with
+a larger `spatial_k`.
 [`residual_morans_i()`](https://elkronos.github.io/gis_modeling_toolkit/reference/residual_morans_i.md)
 shows whether the residuals still hold spatial structure.
 

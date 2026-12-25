@@ -122,11 +122,11 @@ print(x, digits = 3L, ...)
 
 - nstart:
 
-  Starts per level; the best is kept. They are k-means++ starts unless
-  `init` says otherwise. `NULL` (default) is the kind's own number: 3
-  for the kind `"density"` and 25 for the kind `"kmeans"`. A number is
-  run under either `partition`. `attr(, "nstart")` holds the number that
-  was run.
+  Starts per level, at most 1,000,000; the best is kept. They are
+  k-means++ starts unless `init` says otherwise. `NULL` (default) is the
+  kind's own number: 3 for the kind `"density"` and 25 for the kind
+  `"kmeans"`. A number is run under either `partition`.
+  `attr(, "nstart")` holds the number that was run.
 
 - seed:
 
@@ -1484,33 +1484,33 @@ prof
 #>      33  1790000   0.110000    NA          7          12.0              130 348
 #>      44  1250000   0.063900    NA          3           9.0              106 314
 #>     cp moran_i moran_z reliability cells_resp cell_resp_mean
-#>  1.210      NA      NA       0.839          2         200.00
-#>  1.210      NA      NA       0.861          3         133.00
-#>  1.180      NA      NA       0.863          4         100.00
-#>  1.130      NA      NA       0.860          5          80.00
-#>  1.100      NA      NA       0.855          6          66.70
-#>  1.060      NA      NA       0.844          8          50.00
-#>  1.020 -0.0248   1.400       0.827         11          36.40
-#>  0.957 -0.0668   0.137       0.810         14          28.60
-#>  0.914  0.0123   0.915       0.784         19          21.10
-#>  0.918  0.0142   0.743       0.756         25          16.00
-#>  0.965  0.1870   3.110       0.722         33          12.10
-#>  0.914  0.2490   4.240       0.681         44           9.09
+#>  1.210      NA      NA       0.904          2         200.00
+#>  1.210      NA      NA       0.919          3         133.00
+#>  1.180      NA      NA       0.921          4         100.00
+#>  1.130      NA      NA       0.920          5          80.00
+#>  1.100      NA      NA       0.918          6          66.70
+#>  1.060      NA      NA       0.912          8          50.00
+#>  1.020 -0.0248   1.400       0.903         11          36.40
+#>  0.957 -0.0668   0.137       0.894         14          28.60
+#>  0.914  0.0123   0.915       0.880         19          21.10
+#>  0.918  0.0142   0.743       0.865         25          16.00
+#>  0.965  0.1870   3.110       0.845         33          12.10
+#>  0.914  0.2490   4.240       0.821         44           9.09
 # Three of the criteria, one row per level.
 as.data.frame(prof)[, c("levels", "cp", "reliability", "moran_z")]
 #>    levels        cp reliability   moran_z
-#> 1       2 1.2097988   0.8393165        NA
-#> 2       3 1.2097026   0.8607721        NA
-#> 3       4 1.1829553   0.8626250        NA
-#> 4       5 1.1273510   0.8597290        NA
-#> 5       6 1.0976257   0.8551213        NA
-#> 6       8 1.0550201   0.8441615        NA
-#> 7      11 1.0158319   0.8269075 1.4018098
-#> 8      14 0.9569884   0.8101464 0.1367780
-#> 9      19 0.9136533   0.7840438 0.9149028
-#> 10     25 0.9183700   0.7556101 0.7431945
-#> 11     33 0.9648884   0.7217720 3.1141763
-#> 12     44 0.9139798   0.6811883 4.2441007
+#> 1       2 1.2097988   0.9036585        NA
+#> 2       3 1.2097026   0.9185626        NA
+#> 3       4 1.1829553   0.9206770        NA
+#> 4       5 1.1273510   0.9197152        NA
+#> 5       6 1.0976257   0.9176237        NA
+#> 6       8 1.0550201   0.9122160        NA
+#> 7      11 1.0158319   0.9033212 1.4018098
+#> 8      14 0.9569884   0.8944611 0.1367780
+#> 9      19 0.9136533   0.8803409 0.9149028
+#> 10     25 0.9183700   0.8645336 0.7431945
+#> 11     33 0.9648884   0.8451096 3.1141763
+#> 12     44 0.9139798   0.8208424 4.2441007
 attr(prof, "bounds")$floor   # the range floor: reported, not applied
 #> [1] 4
 select_resolution(prof, criterion = "cp")

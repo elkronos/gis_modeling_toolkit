@@ -125,8 +125,10 @@ plot(x, ...)
   [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md)
   at every size (`predict_args`, `p`, `parallel`, `metrics`, ...);
   `block_size`, `folds`, `k`, `seed` and `auto_range` are set here and
-  cannot be passed. Ignored by
-  [`plot()`](https://rdrr.io/r/graphics/plot.default.html).
+  cannot be passed. `boundary` and `pointize` shape the folds too, as
+  they do in
+  [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md).
+  Ignored by [`plot()`](https://rdrr.io/r/graphics/plot.default.html).
 
 - x:
 

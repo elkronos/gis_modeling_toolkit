@@ -296,22 +296,22 @@ print(as.data.frame(prof)[, c("levels", "cell_n_median", "cell_diam_median",
 ```
 
     ##    levels cell_n_median cell_diam_median   cp reliability  loo moran_z
-    ## 1       2         250.0            648.9 2.05       0.760 2.07      NA
-    ## 2       3         164.0            484.8 2.02       0.800 2.03      NA
-    ## 3       4         127.5            412.2 2.03       0.811 2.05      NA
-    ## 4       5         101.0            374.9 1.84       0.814 1.87      NA
-    ## 5       6          82.5            348.2 1.84       0.814 1.86      NA
-    ## 6       8          65.0            281.0 1.94       0.811 1.98      NA
-    ## 7       9          56.0            264.4 1.86       0.808 1.90      NA
-    ## 8      12          41.5            226.5 1.90       0.799 1.95 -0.1028
-    ## 9      15          32.0            199.4 1.77       0.790 1.83  0.9286
-    ## 10     17          28.0            183.7 1.79       0.783 1.85  0.4871
-    ## 11     18          27.5            176.8 1.75       0.780 1.82  0.8921
-    ## 12     23          21.0            147.2 1.63       0.765 1.71 -0.0311
-    ## 13     28          19.0            141.7 1.54       0.750 1.63  0.3802
-    ## 14     35          14.0            124.1 1.46       0.732 1.56  0.9053
-    ## 15     44          11.0            103.0 1.51       0.710 1.63  3.2407
-    ## 16     55           9.0             93.3 1.45       0.686 1.59  3.5156
+    ## 1       2         250.0            648.9 2.05       0.828 2.07      NA
+    ## 2       3         164.0            484.8 2.02       0.859 2.03      NA
+    ## 3       4         127.5            412.2 2.03       0.868 2.05      NA
+    ## 4       5         101.0            374.9 1.84       0.871 1.87      NA
+    ## 5       6          82.5            348.2 1.84       0.871 1.86      NA
+    ## 6       8          65.0            281.0 1.94       0.870 1.98      NA
+    ## 7       9          56.0            264.4 1.86       0.868 1.90      NA
+    ## 8      12          41.5            226.5 1.90       0.863 1.95 -0.1028
+    ## 9      15          32.0            199.4 1.77       0.857 1.83  0.9286
+    ## 10     17          28.0            183.7 1.79       0.853 1.85  0.4871
+    ## 11     18          27.5            176.8 1.75       0.851 1.82  0.8921
+    ## 12     23          21.0            147.2 1.63       0.841 1.71 -0.0311
+    ## 13     28          19.0            141.7 1.54       0.832 1.63  0.3802
+    ## 14     35          14.0            124.1 1.46       0.820 1.56  0.9053
+    ## 15     44          11.0            103.0 1.51       0.805 1.63  3.2407
+    ## 16     55           9.0             93.3 1.45       0.789 1.59  3.5156
 
 One row per level. `cell_n_median` and `cell_diam_median` say how many
 points a typical cell holds and how big it is in CRS units, here metres.
@@ -475,7 +475,7 @@ sel
 ```
 
     ## Resolution by reliability: 17 cells
-    ##   flat region : 17 to 18 (2 of 16 levels)
+    ##   flat region : 17 to 23 (3 of 16 levels)
     ##   cells       : density-weighted k-means++ starts (power 1, 8 neighbours)
     ##   note        : the optimum is the range floor (area / range^2); the bound is
     ##                 choosing, not the criterion. Fewer cells would be wider than
@@ -519,7 +519,7 @@ summary(prof)
     ## 
     ##    criterion best flat region levels in flat region
     ##           cp   55      35, 55                     2
-    ##  reliability   17    17 to 18                     2
+    ##  reliability   17    17 to 23                     3
     ##          loo   35      35, 55                     2
     ## 
     ##   cp: the optimum is the support ceiling (n / min_cell_n).
@@ -532,8 +532,8 @@ summary(prof)
 
 A flat region is a set of levels and can skip some, because the
 criterion curves are not monotone: the flat region of `cp` above holds
-35 and 55 and leaves out the 44 between them. A run of 2 adjacent levels
-prints as a range, as `reliability` does with `17 to 18`.
+35 and 55 and leaves out the 44 between them. A run of 3 adjacent levels
+prints as a range, as `reliability` does with `17 to 23`.
 `attr(summary(prof), "common")` returns the levels that every flat
 region contains, for use in code, and `attr(summary(prof), "bands")`
 each criterion’s flat region in full. Here no level is in every flat

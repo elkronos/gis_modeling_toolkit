@@ -269,17 +269,18 @@ c(random = cv_random_cl$overall$RMSE, knndm = cv_knndm_cl$overall$RMSE)
 ```
 
     ##    random     knndm 
-    ## 0.7815208 1.2562404
+    ## 0.7815208 1.3507394
 
 Random folds read `"closer"`: each held-out point keeps training points
 from its own cluster, a median of 27.8 m away, while the map’s points
 sit a median of 107 m from the same training data. `method = "knndm"`
 (Linnenbrink et al. 2024) builds `k` folds whose held-out distances come
 as close as it can to the distances from `map_pts` to the samples, here
-by grouping the samples into 8 clusters, and reads `"matched"`. Its RMSE
-of 1.26, against 0.78 for random folds, is the score at the distances
-the map has to reach. For this five-neighbour learner it can still read
-low for this map, as the caveat on clustered samples above says.
+by grouping the samples into 11 clusters, and reads `"matched"`. Its
+RMSE of 1.35, against 0.78 for random folds, is the score at the
+distances the map has to reach. For this five-neighbour learner it can
+still read low for this map, as the caveat on clustered samples above
+says.
 
 ## The six fold schemes
 
@@ -339,13 +340,13 @@ data.frame(
 ```
 
     ##                folds reading      RMSE
-    ## knndm              5 matched 0.7839092
+    ## knndm              5 matched 0.7795120
     ## buffered_loo      50 farther 1.1377276
     ## voronoi_blocks     5 farther 0.9957734
 
 kNNDM keeps the random partition here (`fk$params$chosen` is
-`"random"`), as it does for samples spread evenly over the map. The 180
-m buffer and the Voronoi blocks, about 254 m across, both hold the
+`"clusters"`), as it does for samples spread evenly over the map. The
+180 m buffer and the Voronoi blocks, about 254 m across, both hold the
 held-out points farther from their training data than the map’s points
 sit. `make_folds(blocks = )` takes any polygons of your own the same
 way, such as the cells of another tessellation or a set of watersheds.

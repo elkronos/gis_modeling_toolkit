@@ -140,7 +140,7 @@ s
 #> 
 #>    criterion best  flat region levels in flat region
 #>           cp   19 19 to 25, 44                     3
-#>  reliability    4       4 to 6                     3
+#>  reliability    4      4 to 11                     5
 #> 
 #>   reliability: the optimum is the range floor (area / range^2).
 #>   There the bound is choosing, not the criterion.
@@ -155,6 +155,6 @@ attr(s, "bands")    # each criterion's flat region in full
 #> [1] 19 25 44
 #> 
 #> $reliability
-#> [1] 4 5 6
+#> [1]  4  5  6  8 11
 #> 
 ```

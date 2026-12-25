@@ -158,8 +158,10 @@ was fitted from, may name rows that <code><a href="prep_model_data.html">prep_mo
 they are dropped from the folds, and a label vector with one entry per
 row of that layer loses theirs. Also
 as in <code>cv_*()</code>, a <code><a href="make_folds.html">make_folds()</a></code> result built on other data
-(another layer, or these rows in another order) is refused.  That check
-is skipped when the folds were built on polygons and the training data
+(another layer, or these rows in another order) is refused.
+Every training row has to be in one test fold, so folds that
+<code>make_folds(max_test = )</code> thinned are refused here. The check of the
+layer is skipped when the folds were built on polygons and the training data
 are the points a fit reduced them to.</p></dd>
 
 

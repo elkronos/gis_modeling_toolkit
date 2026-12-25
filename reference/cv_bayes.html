@@ -220,7 +220,10 @@ cores.  Default <code>FALSE</code> (sequential).  Mind the memory: every fold
 compiles its own Stan model, and one compilation can take several GB, so
 <code>parallel = n</code> runs <code>n</code> of them at once.  A compiler killed for lack of
 memory fails its fold with <span class="pkg">rstan</span>'s <code>"invalid connection"</code> error,
-which <code>fold_status</code> records; use fewer cores if you see it.</p></dd>
+which <code>fold_status</code> records; use fewer cores if you see it.  With the
+<span class="pkg">rstan</span> backend the folds run one at a time, with a warning, once
+<span class="pkg">rstan</span> is loaded in the session (by an earlier Bayesian fit, say):
+its compiler crashes in forked workers.</p></dd>
 
 
 <dt id="arg-metrics">metrics<a class="anchor" aria-label="anchor" href="#arg-metrics"></a></dt>

@@ -162,7 +162,10 @@ cv_bayes(
   compiles its own Stan model, and one compilation can take several GB,
   so `parallel = n` runs `n` of them at once. A compiler killed for lack
   of memory fails its fold with rstan's `"invalid connection"` error,
-  which `fold_status` records; use fewer cores if you see it.
+  which `fold_status` records; use fewer cores if you see it. With the
+  rstan backend the folds run one at a time, with a warning, once rstan
+  is loaded in the session (by an earlier Bayesian fit, say): its
+  compiler crashes in forked workers.
 
 - metrics:
 

@@ -270,7 +270,9 @@ score well by chance.</p>
 <p><code>parallel</code> runs outcomes side by side, each on one thread, and gives
 the same results as a sequential run.  GWR models run afterwards, one at a
 time, for the reason <code><a href="cv_gwr.html">cv_gwr()</a></code> does not run its folds in
-parallel.  Windows runs everything in sequence.</p>
+parallel.  So do Bayesian models: Stan's compiler for <span class="pkg">rstan</span> can crash
+in a parallel worker.  Their chains can run in parallel instead, with
+<code>model_args = list(Bayesian = list(cores = 4))</code>.  Windows runs everything in sequence.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

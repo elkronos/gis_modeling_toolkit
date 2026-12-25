@@ -303,15 +303,15 @@ square.</p>
 <span>                           folds <span class="op">=</span> <span class="va">fk_cl</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>random <span class="op">=</span> <span class="va">cv_random_cl</span><span class="op">$</span><span class="va">overall</span><span class="op">$</span><span class="va">RMSE</span>, knndm <span class="op">=</span> <span class="va">cv_knndm_cl</span><span class="op">$</span><span class="va">overall</span><span class="op">$</span><span class="va">RMSE</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">##    random     knndm </span></span>
-<span><span class="co">## 0.7815208 1.2562404</span></span></code></pre>
+<span><span class="co">## 0.7815208 1.3507394</span></span></code></pre>
 <p>Random folds read <code>"closer"</code>: each held-out point keeps
 training points from its own cluster, a median of 27.8 m away, while the
 map’s points sit a median of 107 m from the same training data.
 <code>method = "knndm"</code> (Linnenbrink et al. 2024) builds
 <code>k</code> folds whose held-out distances come as close as it can to
 the distances from <code>map_pts</code> to the samples, here by grouping
-the samples into 8 clusters, and reads <code>"matched"</code>. Its RMSE
-of 1.26, against 0.78 for random folds, is the score at the distances
+the samples into 11 clusters, and reads <code>"matched"</code>. Its RMSE
+of 1.35, against 0.78 for random folds, is the score at the distances
 the map has to reach. For this five-neighbour learner it can still read
 low for this map, as the caveat on clustered samples above says.</p>
 </div>
@@ -425,15 +425,15 @@ not have.</p>
 <span>    <span class="fu"><a href="../reference/cv_spatial.html">cv_spatial</a></span><span class="op">(</span><span class="va">pts</span>, <span class="st">"z"</span>, <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="fl">0</span><span class="op">)</span>, fit_fn <span class="op">=</span> <span class="va">knn_fn</span>, folds <span class="op">=</span> <span class="va">f</span><span class="op">)</span><span class="op">$</span><span class="va">overall</span><span class="op">$</span><span class="va">RMSE</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">##                folds reading      RMSE</span></span>
-<span><span class="co">## knndm              5 matched 0.7839092</span></span>
+<span><span class="co">## knndm              5 matched 0.7795120</span></span>
 <span><span class="co">## buffered_loo      50 farther 1.1377276</span></span>
 <span><span class="co">## voronoi_blocks     5 farther 0.9957734</span></span></code></pre>
 <p>kNNDM keeps the random partition here (<code>fk$params$chosen</code>
-is <code>"random"</code>), as it does for samples spread evenly over the
-map. The 180 m buffer and the Voronoi blocks, about 254 m across, both
-hold the held-out points farther from their training data than the map’s
-points sit. <code>make_folds(blocks = )</code> takes any polygons of
-your own the same way, such as the cells of another tessellation or a
+is <code>"clusters"</code>), as it does for samples spread evenly over
+the map. The 180 m buffer and the Voronoi blocks, about 254 m across,
+both hold the held-out points farther from their training data than the
+map’s points sit. <code>make_folds(blocks = )</code> takes any polygons
+of your own the same way, such as the cells of another tessellation or a
 set of watersheds.</p>
 </div>
 <div class="section level2">

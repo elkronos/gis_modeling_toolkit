@@ -101,8 +101,10 @@ area_of_applicability(
   entry per row of that layer loses theirs. Also as in `cv_*()`, a
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
   result built on other data (another layer, or these rows in another
-  order) is refused. That check is skipped when the folds were built on
-  polygons and the training data are the points a fit reduced them to.
+  order) is refused. Every training row has to be in one test fold, so
+  folds that `make_folds(max_test = )` thinned are refused here. The
+  check of the layer is skipped when the folds were built on polygons
+  and the training data are the points a fit reduced them to.
 
 - threshold:
 

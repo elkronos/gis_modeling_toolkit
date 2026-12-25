@@ -501,7 +501,7 @@ sel$structured    # FALSE when one cell for the layer does as well
 rel <- select_resolution(prof, criterion = "reliability")
 rel
 #> Resolution by reliability: 4 cells
-#>   flat region : 4 to 6 (3 of 12 levels)
+#>   flat region : 4 to 11 (5 of 12 levels)
 #>   cells       : density-weighted k-means++ starts (power 1, 8 neighbours)
 #>   note        : the optimum is the range floor (area / range^2); the bound is
 #>                 choosing, not the criterion. Fewer cells would be wider than

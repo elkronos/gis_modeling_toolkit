@@ -291,7 +291,7 @@ and
 hand the record on, and
 [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
 checks its result against it. A count given as a number, or read off a
-profile without an estimate by `cp` or `elbow`, has no record.
+profile without an estimate by `elbow`, has no record.
 
 ## Details
 

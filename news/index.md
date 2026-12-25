@@ -81,6 +81,66 @@ an entry says so.
   detrends on predictors whose names are not syntactic, in place of
   falling back to the raw response.
 
+- **Edges of a boundary in longitude and latitude are followed when it
+  is projected.** Only its corners were moved, and straight lines drawn
+  between them cut off ground: of 2,000 points inside a rectangle around
+  the United States, 243 were in no cell and got no surface. Long edges
+  are now given more vertices first, the same ones in polygons that
+  share an edge.
+
+- **A boundary more than 180 degrees wide is no longer read as one
+  across longitude 180** when the points show which it is, or when it
+  runs the whole way round. Hexagons and squares on a box from -170 to
+  170 were laid on the other side of the globe, and a box from -180 to
+  180 was refused.
+
+- **`reliability` in
+  [`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md)
+  counted the nugget twice**, in the correlation and in the noise, so it
+  was too low on noisy data and could choose a coarser level. The mean
+  correlation inside a cell and over the layer is now also right where
+  the range is short against the block: it was up to a third too low at
+  a range of 3 percent of the side.
+
+- **The degrees of freedom of a cell with more than `deff_max_n` rows
+  were too high**, by about the number of rows over `deff_max_n`, under
+  `deff = "variogram"`: 53 for 18 in a cell of 1,500 rows. Its intervals
+  are wider now.
+
+- **`estimate_sac_range(detrend = "reml")` fits by REML** when a column
+  name is not syntactic or a factor has a level no row holds. It fell
+  back to least squares and said that REML had not converged.
+
+- **[`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md)
+  compares repeated folds row by row and fold by fold.** With a row held
+  out more than once, a model that could not predict its hardest rows
+  was scored without them beside one that was scored with them.
+
+- **One row that cannot be predicted no longer takes its fold out of the
+  coverage and CRPS of
+  [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md).**
+
+- The score on the held-out part in
+  `select_features_forward(select_on = "split")` follows `seed`, and the
+  call leaves the session’s random stream as it was.
+  [`cv_block_size_sweep()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_block_size_sweep.md)
+  lays its folds with the `boundary` and `pointize` in `...`, as it
+  already scored with them.
+
+- The clusters of `make_folds(method = "knndm")` and the triangles of a
+  lattice do not depend on the order of the rows. Both can differ from
+  the earlier ones for the same `seed`.
+
+- The midpoint of a long line in degrees follows the line, and no longer
+  depends on the other rows. In a layer that covers the globe it was
+  measured in Mercator: 35 degrees north for a line from 0 to 60, now
+  30.
+
+- A `units` predictor in
+  [`area_of_applicability()`](https://elkronos.github.io/gis_modeling_toolkit/reference/area_of_applicability.md)
+  is converted to the unit of the training data. Metres and kilometres
+  were compared as bare numbers.
+
 ### New warnings and errors
 
 - [`predict()`](https://rdrr.io/r/stats/predict.html) stops when a date,
@@ -148,6 +208,34 @@ an entry says so.
   [`area_of_applicability()`](https://elkronos.github.io/gis_modeling_toolkit/reference/area_of_applicability.md)
   name a setting they cannot use, in place of a base R error.
 
+- [`predict()`](https://rdrr.io/r/stats/predict.html) stops when a
+  `units` predictor arrives in another unit than at fit time, and the
+  fitters refuse a `units` response, which failed later with an
+  unrelated message.
+
+- [`evaluate_insample()`](https://elkronos.github.io/gis_modeling_toolkit/reference/evaluate_insample.md)
+  and
+  [`compare_models()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models.md)
+  also warn when the models are scored on as many rows but not on the
+  same ones, and
+  [`compare_models()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models.md)
+  when a GAM did not converge.
+  [`model_metrics()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_metrics.md)
+  refuses `type = "link"`.
+
+- [`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+  refuses values outside 0 to 1 under `family = "beta"`, locations that
+  share one coordinate, and a response beyond about 1e75.
+
+- [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+  refuses a metric named like a column of its table.
+
+- `cv_bayes(parallel = )` fits the folds one at a time, with a warning,
+  when ‘rstan’ is already loaded: its compiler crashed in every forked
+  worker.
+  [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+  never forks for a Bayesian model.
+
 ### Other fixes
 
 - `predict_surface(se = TRUE)` returns `.pred_se` for a GWR.
@@ -205,6 +293,41 @@ an entry says so.
   [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md)
   on leave-one-out folds, the design effect over many cells, and the
   reduction of MULTIPOINT and MULTILINESTRING layers to points.
+
+- [`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+  keeps a predictor whose offset is far larger than its spread, such as
+  a date-time over a few minutes; it was dropped without a word. A
+  skewed predictor in `smooth_vars` is no longer rounded away from 2,000
+  rows, and as few as 4 distinct locations are enough by default.
+
+- [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md)
+  and
+  [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)
+  take a model without predictors, and
+  [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md)
+  matches a vector of fold labels to row ids of any type.
+
+- [`predict_surface()`](https://elkronos.github.io/gis_modeling_toolkit/reference/predict_surface.md)
+  keeps to `n_cells` on a layer that is almost a line (one of 100 km by
+  0.1 m got 100,000 cells for 10,000, and by rounding error alone a
+  billion), and warns of new levels once for the whole surface.
+
+- Points held in a general geometry column (`sfc_GEOMETRY`) are read
+  under sf 1.0-15, where every function stopped on them.
+
+- [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
+  leaves a cell without an ID empty, where it got the rows that are in
+  no cell.
+
+- [`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md)
+  and
+  [`determine_optimal_levels()`](https://elkronos.github.io/gis_modeling_toolkit/reference/determine_optimal_levels.md)
+  take very large and infinite counts, or name the argument.
+
+- Less memory for
+  [`residual_morans_i()`](https://elkronos.github.io/gis_modeling_toolkit/reference/residual_morans_i.md)
+  with sparse `weights` (64 MB for 1.7 GB at 12,000 rows), and faster
+  assignment of polygons that overlap two cells equally.
 
 ## spatialkit 3.0.0
 

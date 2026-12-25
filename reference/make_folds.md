@@ -891,10 +891,10 @@ km$params[c("chosen", "n_clusters", "wasserstein", "wasserstein_random")]
 #> [1] "clusters"
 #> 
 #> $n_clusters
-#> [1] 18
+#> [1] 11
 #> 
 #> $wasserstein
-#> [1] 741.4627
+#> [1] 696.4989
 #> 
 #> $wasserstein_random
 #> [1] 1108.152

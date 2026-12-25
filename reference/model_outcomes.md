@@ -214,7 +214,11 @@ screened, some score well by chance.
 same results as a sequential run. GWR models run afterwards, one at a
 time, for the reason
 [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md)
-does not run its folds in parallel. Windows runs everything in sequence.
+does not run its folds in parallel. So do Bayesian models: Stan's
+compiler for rstan can crash in a parallel worker. Their chains can run
+in parallel instead, with
+`model_args = list(Bayesian = list(cores = 4))`. Windows runs everything
+in sequence.
 
 ## See also
 

@@ -62,8 +62,8 @@ A data.frame with one row per model and these columns:
   `TRUE` or `FALSE` for a Bayesian fit whose convergence was checked
   (see
   [`fit_bayesian_spatial_model`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_bayesian_spatial_model.md))
-  and `NA` otherwise. A fit that did not converge is ranked like the
-  others, so it also raises a warning.
+  and for a GAM, and `NA` otherwise. A fit that did not converge is
+  ranked like the others, so it also raises a warning.
 
 - `gp_adequacy`:
 
