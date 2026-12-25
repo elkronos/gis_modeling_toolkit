@@ -77,7 +77,10 @@ function sets itself and refuses here.}
 An \code{sf} POINT layer with a \code{.pred} column, and
 \code{.pred_se} when \code{se = TRUE} and the backend gives one.  A
 \code{.pred_se} column that a supplied \code{grid} carries from an
-earlier surface is removed when this call adds none.  For an
+earlier surface is removed when this call adds none, and a
+\code{.pred} column is replaced; when either is a predictor of the
+model, a warning of class \code{spatialkit_predictor_replaced} says so.
+For an
 auto-generated grid the resolution is attached as attribute
 \code{"cell_size"}.  For a user-supplied \code{grid} it is only whatever
 \code{"cell_size"} attribute that object already carried.  That is usually

@@ -319,6 +319,12 @@ The pooled columns (in a profile, \code{loo}, \code{loo_se} and \code{own_weight
 \item \code{spatialkit_predict_failed}. Raised by \code{\link[=predict.bayesian_fit]{predict.bayesian_fit()}}. The
 posterior draw failed, and every prediction is \code{NA}. The message gives
 the cause.
+\item \code{spatialkit_predictor_replaced}. Raised by \code{\link[=area_of_applicability]{area_of_applicability()}}
+and \code{\link[=predict_surface]{predict_surface()}}. A predictor of the model is named like a column
+the function adds (\code{DI}, \code{DI_location}, \code{AOA}; \code{.pred}, \code{.pred_se}), so
+the returned layer no longer holds its values. The results are right;
+do not call \code{predict()} on that layer, or refit with the predictor
+renamed. Fields: \code{columns}.
 \item \code{spatialkit_repeated_locations}. Raised by \code{\link[=summarize_by_cell]{summarize_by_cell()}} with
 \code{obs_level} and \code{\link[=resolution_profile]{resolution_profile()}} with an \code{estimate}. Rows share a
 location, so the interval or \code{loo} describes a further observation at a

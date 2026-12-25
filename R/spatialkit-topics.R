@@ -481,6 +481,12 @@ NULL
 #' * `spatialkit_predict_failed`. Raised by [predict.bayesian_fit()]. The
 #'   posterior draw failed, and every prediction is `NA`. The message gives
 #'   the cause.
+#' * `spatialkit_predictor_replaced`. Raised by [area_of_applicability()]
+#'   and [predict_surface()]. A predictor of the model is named like a column
+#'   the function adds (`DI`, `DI_location`, `AOA`; `.pred`, `.pred_se`), so
+#'   the returned layer no longer holds its values. The results are right;
+#'   do not call `predict()` on that layer, or refit with the predictor
+#'   renamed. Fields: `columns`.
 #' * `spatialkit_repeated_locations`. Raised by [summarize_by_cell()] with
 #'   `obs_level` and [resolution_profile()] with an `estimate`. Rows share a
 #'   location, so the interval or `loo` describes a further observation at a

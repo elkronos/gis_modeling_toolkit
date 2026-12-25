@@ -1538,7 +1538,11 @@
 #'       object the computation ran on: \code{newdata} after pointizing, CRS
 #'       reconciliation and the addition of the \code{"..x"} and \code{"..y"}
 #'       columns. In every other case it is \code{newdata} as passed, also
-#'       when location has an index of its own. A row whose predictors are
+#'       when location has an index of its own. Columns named \code{DI},
+#'       \code{DI_location} or \code{AOA} in \code{newdata} (an earlier
+#'       result, say) are replaced or removed; when one is a predictor of the
+#'       model, a warning of class \code{spatialkit_predictor_replaced} says
+#'       so. A row whose predictors are
 #'       not all finite gets \code{NA} in \code{DI}, and a row outside the
 #'       training range of a predictor in \code{dropped_vars}, or on a level
 #'       no training row has, gets
@@ -2134,6 +2138,10 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
     )
   }
 
+  .warn_predictor_replaced("area_of_applicability", c("DI", "DI_location", "AOA"),
+                           newdata,
+                           c(model$predictor_vars, predictor_vars, cat_vars),
+                           "the `newdata` you passed")
   out <- newdata
   out$DI  <- DI
   # NULL removes the column: `newdata` can be an earlier result, whose

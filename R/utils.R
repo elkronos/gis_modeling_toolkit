@@ -1566,6 +1566,37 @@ setOldClass(c("spatialkit_rows", "sf"))
 }
 
 
+#' Warn that a returned layer's own columns replace predictors of the model
+#'
+#' A function that adds columns to the layer it was given and returns it
+#' replaces columns of those names.  That is meant for a layer that is an
+#' earlier result, but a predictor the model was fitted with is lost from
+#' the layer, and \code{predict()} on it reads the new column in its place.
+#'
+#' @param caller Name of the calling function.
+#' @param columns The names the caller writes or removes.
+#' @param layer The layer, before they are written.
+#' @param predictor_vars The predictors of the model.
+#' @param arg The argument the layer came from, for the message.
+#' @return \code{invisible(NULL)}; called for the warning.
+#' @keywords internal
+#' @noRd
+.warn_predictor_replaced <- function(caller, columns, layer, predictor_vars, arg) {
+  hit <- intersect(intersect(columns, names(layer)), predictor_vars)
+  if (length(hit))
+    .warn_classed("spatialkit_predictor_replaced",
+                  paste0("%s(): predictor(s) %s of the model share a name with ",
+                         "the columns this function writes, and are replaced or ",
+                         "removed in the layer returned. The results were ",
+                         "computed from the predictor's own values, but predict() ",
+                         "on the returned layer would not find them: use %s for ",
+                         "that, or refit with the predictor renamed."),
+                  caller, paste(sQuote(hit, FALSE), collapse = ", "), arg,
+                  data = list(columns = hit))
+  invisible(NULL)
+}
+
+
 # ---------------------------------------------------------------------------
 # A classed warning the caller answers for itself
 # ---------------------------------------------------------------------------

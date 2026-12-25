@@ -141,7 +141,11 @@ For a forest fitted with \code{include_coords = TRUE}, unless
 object the computation ran on: \code{newdata} after pointizing, CRS
 reconciliation and the addition of the \code{"..x"} and \code{"..y"}
 columns. In every other case it is \code{newdata} as passed, also
-when location has an index of its own. A row whose predictors are
+when location has an index of its own. Columns named \code{DI},
+\code{DI_location} or \code{AOA} in \code{newdata} (an earlier
+result, say) are replaced or removed; when one is a predictor of the
+model, a warning of class \code{spatialkit_predictor_replaced} says
+so. A row whose predictors are
 not all finite gets \code{NA} in \code{DI}, and a row outside the
 training range of a predictor in \code{dropped_vars}, or on a level
 no training row has, gets
