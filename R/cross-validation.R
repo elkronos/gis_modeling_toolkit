@@ -146,12 +146,12 @@
            call. = FALSE)
     # Matched one by one: c() of a character and a factor vector turns the
     # factor into its integer codes, and every row read as unknown.  As text
-    # an ID is the same whichever type held it ("%.15g": as.character(1e5) is
-    # "1e+05" and as.character(100000L) is not).
+    # an ID is the same whichever type held it, and whole numbers are written
+    # in full (.id_as_character(): as.character(1e5) is "1e+05" and
+    # as.character(100000L) is not).
     not_in_data <- function(ids) {
       out <- ids[is.na(match(ids, keep_idx))]
-      if (is.numeric(out) && !is.object(out)) sprintf("%.15g", as.numeric(out))
-      else as.character(out)
+      .id_as_character(out)
     }
     unknown_ids[[j]] <- c(not_in_data(f$train), not_in_data(f$test))
   }
@@ -731,14 +731,16 @@
   # "1", "10", "11", "12", "2", ..., so with ten or more numeric labels (site
   # IDs for leave-location-out) output fold 2 was the user's label 10, and
   # area_of_applicability(), which numbers the same vector numerically,
-  # disagreed.  Numbers are ordered as numbers -- unique() after
-  # as.character() because two doubles can print alike -- and a factor keeps
-  # the level order its owner gave it.
+  # disagreed.  Numbers are ordered as numbers -- unique() after the
+  # conversion to text because two doubles can print alike -- and a factor
+  # keeps the level order its owner gave it.  Whole numbers are written in
+  # full (.id_as_character()): as.character() gives neighbouring 16-digit
+  # site IDs one text, which put several sites in one fold.
   lv <- if (is.factor(folds)) levels(droplevels(folds))
         else if (is.numeric(folds) || is.logical(folds))
-          unique(as.character(sort(unique(folds))))
+          unique(.id_as_character(sort(unique(folds))))
         else sort(unique(as.character(folds)), method = "radix")
-  f <- factor(as.character(folds), levels = lv)
+  f <- factor(.id_as_character(folds), levels = lv)
   f <- droplevels(f)
   if (anyNA(f))
     stop(caller, "(): `folds` contains missing labels.", call. = FALSE)
@@ -7124,7 +7126,9 @@ make_folds <- function(points_sf, k,
            "`points_sf` identifying the location each observation belongs to.",
            call. = FALSE)
 
-    grp <- as.character(sf::st_drop_geometry(points_sf)[[group_var]])
+    # Whole numbers in full: as.character() gives neighbouring 16-digit IDs
+    # one text, and their locations were held out as one.
+    grp <- .id_as_character(sf::st_drop_geometry(points_sf)[[group_var]])
     # An empty string is refused on the same terms as NA: it is not a
     # location.  It also used to be worse than NA -- names<- and [ by name
     # treat "" as "no name", so grp_fold[""] returned NA and every row with a

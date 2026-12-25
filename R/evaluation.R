@@ -2518,7 +2518,7 @@ compare_models_cv <- function(
     is.data.frame(r$predictions) && anyDuplicated(r$predictions$`..row_id`) > 0L,
     logical(1)))
   pred_key <- function(pr)
-    if (repeated) paste(pr$fold, pr$`..row_id`) else pr$`..row_id`
+    if (repeated) paste(pr$fold, .id_as_character(pr$`..row_id`)) else pr$`..row_id`
   ids <- lapply(cv_results, function(r) {
     pr <- r$predictions
     if (!is.data.frame(pr) || !nrow(pr)) return(NULL)

@@ -1506,8 +1506,14 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
       return(a$fold[match(pts$..row_id, a$row_id)])
     return(a$fold[match(seq_len(n), a$row_id)])
   }
-  if (is.atomic(folds) && !is.null(folds) && length(folds) %in% c(n, n_given))
+  if (is.atomic(folds) && !is.null(folds) && length(folds) %in% c(n, n_given)) {
+    # Numbers in their own order, whole ones written in full: as.factor()
+    # gives neighbouring 16-digit labels one text, so one fold.
+    if (is.double(folds) && !is.object(folds))
+      folds <- factor(.id_as_character(folds),
+                      levels = unique(.id_as_character(sort(unique(folds)))))
     return(as.integer(as.factor(folds))[given])
+  }
   stop("kriging_adequacy(): `folds` must be a make_folds() result on the same ",
        "layer, or a vector of fold labels with one per row of ",
        "`assigned_points_sf`.", call. = FALSE)

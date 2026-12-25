@@ -848,17 +848,20 @@ assign_features_to_polygons <- function(
     # 9 significant digits, so equal cells whose computed areas differ in the
     # last bits count as equal.  Only the polygons the tied features fall in
     # are measured, those whose areas the rule compares.
-    tie_ids <- unique(as.character(
-      joined[[polygon_id_col]][joined[["..pre_join_row_id"]] %in% tie_rows]))
+    tie_ids <- unique(
+      joined[[polygon_id_col]][joined[["..pre_join_row_id"]] %in% tie_rows])
     tie_ids <- tie_ids[!is.na(tie_ids)]
-    tie_at  <- match(tie_ids, as.character(p[[id_col]]))
+    tie_at  <- .id_pos(tie_ids, p[[id_col]])
     p_tie   <- sf::st_geometry(p)[tie_at]
     poly_areas <- s2_if_sphere(.tie_break_areas(p_tie, tie_at, nrow(p), is.na(crs_p),
                                                 s2_session))
     poly_areas[!is.finite(poly_areas)] <- Inf
-    names(poly_areas) <- tie_ids
+    # By position, not by the text of the ID (.id_pos()): neighbouring
+    # 16-digit IDs can print alike, and two overlapping polygons were then
+    # read as one, equal on every key, and the feature given to neither.
+    at_j <- .id_pos(joined[[polygon_id_col]], tie_ids)
 
-    joined$`..poly_area` <- signif(poly_areas[as.character(joined[[polygon_id_col]])], 9L)
+    joined$`..poly_area` <- signif(poly_areas[at_j], 9L)
     joined$`..poly_area`[is.na(joined$`..poly_area`)] <- Inf
 
     # Equal areas -- every cell of a regular grid, for a point on a shared
@@ -881,7 +884,6 @@ assign_features_to_polygons <- function(
       c((bb[["xmin"]] + bb[["xmax"]]) / 2, (bb[["ymin"]] + bb[["ymax"]]) / 2)
     }, numeric(2))
     vm    <- .vertex_means(p_tie)
-    at_j  <- match(as.character(joined[[polygon_id_col]]), tie_ids)
     key   <- cbind(joined[["..poly_area"]], ctr[2, at_j], ctr[1, at_j],
                    vm[at_j, 2L], vm[at_j, 1L])
     grp   <- joined[["..pre_join_row_id"]]
@@ -1134,7 +1136,7 @@ assign_features_to_polygons <- function(
     if (length(cid)) cid[[1L]] else NULL
   }, error = function(e) NULL)
   label <- if (is.null(idc)) as.character(bad)
-           else as.character(sf::st_drop_geometry(cells_sf)[[idc]][bad])
+           else .id_as_character(sf::st_drop_geometry(cells_sf)[[idc]][bad])
   k     <- length(bad)
   what  <- if (is.null(idc)) "row" else idc
   whats <- if (is.null(idc) && k > 1L) "rows" else what
@@ -2061,8 +2063,11 @@ assign_features_to_polygons <- function(
   if (is.null(r_bar))
     r_bar <- .cell_rbar_variogram(coords, cell_id, cor_fn, max_n = max_n,
                                   seed = seed)
-  n_i   <- table(factor(cell_id, levels = names(r_bar)))
-  n_i   <- as.numeric(n_i[names(r_bar)])
+  # `r_bar` is in the order of the cells' first rows; counted by position,
+  # since the names of two cells can be the same text (.id_pos()).
+  ids   <- unique(cell_id)
+  ids   <- ids[!is.na(ids)]
+  n_i   <- as.numeric(tabulate(.id_pos(cell_id, ids), length(ids)))
   out   <- 1 + (n_i - 1) * r_bar
   # Bounded below by 1 (independence) and above by the cell size (complete
   # redundancy); a NULL cor_fn leaves NA throughout.
@@ -2116,9 +2121,11 @@ assign_features_to_polygons <- function(
 #' and the degrees-of-freedom ratio of the within-cell variance
 #' (\code{df_ratio}, see \code{.cor_stats_from_coords()}).
 #'
-#' @return A list of two named numeric vectors, \code{rbar} and
-#'   \code{df_ratio}, one entry per cell; both \code{NA} when \code{cor_fn}
-#'   is \code{NULL}.
+#' @return A list: two named numeric vectors, \code{rbar} and
+#'   \code{df_ratio}, one entry per cell, both \code{NA} when \code{cor_fn}
+#'   is \code{NULL}; and \code{ids}, the cells' IDs in the same order.  Look
+#'   a cell up by its position there (\code{.id_pos()}), not by name: two
+#'   IDs can print alike, and the ID \code{""} matches no name.
 #' @keywords internal
 #' @noRd
 .cell_cor_stats_variogram <- function(coords, cell_id, cor_fn, max_n = 500L,
@@ -2127,8 +2134,8 @@ assign_features_to_polygons <- function(
   ids <- ids[!is.na(ids)]
   rbar <- stats::setNames(rep(NA_real_, length(ids)), as.character(ids))
   dfr  <- rbar
-  if (is.null(cor_fn)) return(list(rbar = rbar, df_ratio = dfr))
-  at_row <- split(seq_along(cell_id), factor(match(cell_id, ids), levels = seq_along(ids)))
+  if (is.null(cor_fn)) return(list(rbar = rbar, df_ratio = dfr, ids = ids))
+  at_row <- split(seq_along(cell_id), factor(.id_pos(cell_id, ids), levels = seq_along(ids)))
   for (j in seq_along(ids)) {
     idx <- at_row[[j]]
     st  <- .cor_stats_from_coords(coords[idx, , drop = FALSE], cor_fn,
@@ -2136,7 +2143,7 @@ assign_features_to_polygons <- function(
     rbar[[j]] <- st[["rbar"]]
     dfr[[j]]  <- st[["df_ratio"]]
   }
-  list(rbar = rbar, df_ratio = dfr)
+  list(rbar = rbar, df_ratio = dfr, ids = ids)
 }
 
 
@@ -3592,6 +3599,8 @@ summarize_by_cell <- function(assigned_points_sf,
     na_icc <- function(why) structure(NA_real_, reason = why)
     vals <- numeric(0)
     grps <- character(0)
+    # .id_key(): cells whose 16-digit IDs print alike stay separate groups.
+    id_key <- .id_key(df[[id_col]])
     n_const <- 0L
     n_all <- 0L  # non-missing values, with a cell id or without one
     n_id  <- 0L  # those of them with a cell id
@@ -3647,7 +3656,7 @@ summarize_by_cell <- function(assigned_points_sf,
         s <- sd(raw)
       }
       vals <- c(vals, (raw - mean(raw)) / s)
-      grps <- c(grps, paste(v, as.character(df[[id_col]][ok]), sep = "\r"))
+      grps <- c(grps, paste(v, id_key[ok], sep = "\r"))
     }
     grps <- factor(grps)
     k <- nlevels(grps)
@@ -3870,9 +3879,8 @@ summarize_by_cell <- function(assigned_points_sf,
   # withhold).  The group of rows with no cell id is a summary row too.
   icc_withheld <- function() {
     v <- setdiff(names(icc_reason), icc_const_cols())
-    v[vapply(v, function(col)
-      any(tapply(!is.na(df[[col]]), factor(df[[id_col]], exclude = NULL), sum) >= 2L),
-      logical(1))]
+    g <- .id_pos(df[[id_col]], unique(df[[id_col]]))
+    v[vapply(v, function(col) any(tabulate(g[!is.na(df[[col]])]) >= 2L), logical(1))]
   }
   if (use_kish) {
     icc_est  <- .kish_iccs()
@@ -3915,7 +3923,6 @@ summarize_by_cell <- function(assigned_points_sf,
       .vgm  <- vgm         # list(coords, cor_fn, max_n): per-column exact path
       .kish <- use_kish
       .const <- icc_const_cols()
-      .id   <- id_col
       # The ..se_, ..neff_, ..df_ and ..ci_ closures each call this for the
       # same column in the same cell (summarise() runs each of them over
       # every cell in turn), and on the per-column variogram path every call
@@ -3958,10 +3965,10 @@ summarize_by_cell <- function(assigned_points_sf,
           # when the column has NAs in this cell it is recomputed on those rows
           # alone; the precomputed all-rows value is reused when there are
           # none (the ordinary case, and the same number either way).
-          if (all(ok) && !is.na(dplyr::cur_group()[[.id]])) {
-            g  <- as.character(dplyr::cur_group()[[.id]])
-            rb <- if (g %in% names(.rbar)) .rbar[[g]] else NA_real_
-            dr <- if (!is.null(.dfr) && g %in% names(.dfr)) .dfr[[g]] else NA_real_
+          j <- .vgm$cell_of[dplyr::cur_group_rows()[1L]]
+          if (all(ok) && !is.na(j)) {
+            rb <- .rbar[[j]]
+            dr <- if (!is.null(.dfr)) .dfr[[j]] else NA_real_
           } else {
             rows <- dplyr::cur_group_rows()[ok]
             key  <- paste(rows, collapse = ",")
@@ -4350,7 +4357,9 @@ summarize_by_cell <- function(assigned_points_sf,
       vgm_deff <- .cell_deff_variogram(coords_mat, df[[id_col]], cor_fn,
                                        max_n = deff_max_n, r_bar = vgm_rbar)
       vgm_bits <- list(coords = coords_mat, cor_fn = cor_fn, max_n = deff_max_n,
-                       df_ratio = vgm_stats$df_ratio)
+                       df_ratio = vgm_stats$df_ratio,
+                       # Each row's cell, as its position in rbar and df_ratio.
+                       cell_of = .id_pos(df[[id_col]], vgm_stats$ids))
       .msg(sprintf(
         "summarize_by_cell(): variogram deff across cells (at the cell row count): median %.3f, max %.3f",
         stats::median(vgm_deff, na.rm = TRUE), max(vgm_deff, na.rm = TRUE)
@@ -4458,13 +4467,13 @@ summarize_by_cell <- function(assigned_points_sf,
   # of information about the response, not 5.  (`n` still reports rows.)
   primary_col <- if (has_resp) resp_num[[1L]] else if (has_pred) pred_num[[1L]] else NULL
   n_valid_primary <- if (is.null(primary_col)) out$n else {
-    # exclude = NULL keeps the group of rows with no cell ID (from
-    # keep_unassigned = TRUE), which is a summary row too: tapply() dropped
-    # it, and its cell_weight came out 0 beside n = 5 and a finite SE.
-    cnt <- tapply(!is.na(df[[primary_col]]), factor(df[[id_col]], exclude = NULL), sum)
-    v   <- as.numeric(cnt[match(as.character(out[[id_col]]), names(cnt))])
-    v[is.na(v)] <- 0
-    v
+    # The group of rows with no cell ID (from keep_unassigned = TRUE) is a
+    # summary row too, and NA matches NA here: tapply() dropped it, and its
+    # cell_weight came out 0 beside n = 5 and a finite SE.
+    # Counted by position (.id_pos()): by the text of the IDs, 16-digit IDs
+    # that print alike were one cell, and each got the count of all of them.
+    row_of <- .id_pos(df[[id_col]], out[[id_col]])
+    as.numeric(tabulate(row_of[!is.na(df[[primary_col]])], nrow(out)))
   }
   out$cell_weight <- n_valid_primary
 
@@ -4525,8 +4534,8 @@ summarize_by_cell <- function(assigned_points_sf,
     # is also what cell_weight is built from.
     # Same rule as the closures: rbar over the primary column's observed rows.
     at_row <- split(seq_len(nrow(df)), factor(match(df[[id_col]], out[[id_col]]), levels = seq_len(nrow(out))))
+    vgm_at <- .id_pos(out[[id_col]], vgm_stats$ids)
     rb <- vapply(seq_len(nrow(out)), function(i) {
-      cell <- out[[id_col]][i]
       all_rows <- at_row[[i]]
       # `primary_col` is NULL when neither response_var nor predictor_vars was
       # supplied (see its definition above), and df[[NULL]] aborts with
@@ -4539,9 +4548,9 @@ summarize_by_cell <- function(assigned_points_sf,
         all_rows
       else
         all_rows[!is.na(df[[primary_col]][all_rows])]
-      if (!is.na(cell) && length(rows) == length(all_rows)) {
-        v <- vgm_rbar[as.character(cell)]
-        if (is.finite(v)) unname(v) else 0
+      if (!is.na(vgm_at[i]) && length(rows) == length(all_rows)) {
+        v <- vgm_rbar[[vgm_at[i]]]
+        if (is.finite(v)) v else 0
       } else {
         .rbar_from_coords(coords_mat[rows, , drop = FALSE], cor_fn, max_n = deff_max_n)
       }
@@ -4554,7 +4563,7 @@ summarize_by_cell <- function(assigned_points_sf,
     # which is at the primary variable's non-missing count.  The two agree
     # wherever that variable is complete.
     deff_rows <- if (is.null(vgm_deff)) NULL else
-      unname(vgm_deff[as.character(out[[id_col]])])
+      unname(vgm_deff[vgm_at])
     attr(out, "deff_applied") <- list(
       method    = "variogram",
       deff      = d_i,
@@ -4759,7 +4768,7 @@ summarize_by_cell <- function(assigned_points_sf,
         icc_attr    <- attr(out, "icc")
         pooled_attr <- attr(out, "pooled")
         rule_attr   <- attr(out, "count_rule")
-        pre_join_id <- as.character(out[[id_col]])
+        pre_join_id <- out[[id_col]]
 
         # The summary row without an ID holds the features in no cell; a cell
         # whose own ID is missing is not theirs.
@@ -4806,12 +4815,12 @@ summarize_by_cell <- function(assigned_points_sf,
           # as c(2, NA, NA, ...).
           flds <- if (identical(deff_attr$method, "fixed")) character(0)
                   else c("deff", "deff_rows", "rbar")
+          at <- .id_pos(out[[id_col]], pre_join_id)
+          at[is.na(out[[id_col]])] <- NA_integer_
           for (fld in flds) {
             v <- deff_attr[[fld]]
-            if (!is.null(v) && length(v) == length(pre_join_id)) {
-              lookup <- stats::setNames(v, pre_join_id)
-              deff_attr[[fld]] <- unname(lookup[as.character(out[[id_col]])])
-            }
+            if (!is.null(v) && length(v) == length(pre_join_id))
+              deff_attr[[fld]] <- unname(v[at])
           }
           attr(out, "deff_applied") <- deff_attr
         }
@@ -4835,6 +4844,32 @@ summarize_by_cell <- function(assigned_points_sf,
   whole <- is.finite(x) & x == trunc(x) & abs(x) < 2^53
   out[whole] <- sprintf("%.0f", x[whole] + 0)   # + 0 turns -0 into 0
   out
+}
+
+
+# The position of each ID of `x` in `table`, as match() gives it on the
+# values.  as.character() can write distinct 16-digit doubles as one text
+# (1680100000000000 to 1680100000000005 are all "1.6801e+15" in R 4.3.3), and
+# factor(), tapply() and a lookup by name, which go through that text, made
+# one cell of them.  A lookup by name also finds nothing for the ID "".  IDs
+# of a class (factor, Date) are compared as text.
+.id_pos <- function(x, table) {
+  if (is.object(x) || is.object(table))
+    return(match(as.character(x), as.character(table)))
+  match(x, table)
+}
+
+
+# A text for each ID that is the same for two rows only when their IDs are:
+# as.character(), and with the ID's position added when two distinct IDs
+# print alike.  Left as as.character() gives it otherwise, since the order of
+# the groups, and so the last bits of a sum over them, follows the text.
+.id_key <- function(x) {
+  key <- as.character(x)
+  if (is.object(x)) return(key)
+  u <- unique(x)
+  if (anyDuplicated(as.character(u))) key <- paste(key, match(x, u))
+  key
 }
 
 
