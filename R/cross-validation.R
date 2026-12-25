@@ -4045,9 +4045,15 @@ estimate_sac_range <- function(points_sf, response_var,
     # A response with a unit is read as its numbers, as in `y_raw`: taken
     # less a plain centre below, or read by gls(), a units value stops.
     if (inherits(df[[response_var]], "units")) df[[response_var]] <- y_raw
+    # In a formula `.` is every other column of the data, quoted or not, so a
+    # column of that name goes by another one here: a predictor "." was
+    # detrended on every column of the layer.
+    dotted <- function(v) ifelse(v == ".", ".sac_dot", v)
+    v_resp <- dotted(response_var); v_pred <- dotted(predictor_vars)
+    names(df) <- dotted(names(df))
     # Quoted, so that a column is a name and not an expression: "B5-B4"
     # detrended on B5 less B4 without a word, and "band 4" stopped the parser.
-    fml <- stats::reformulate(sprintf("`%s`", predictor_vars), as.name(response_var))
+    fml <- stats::reformulate(sprintf("`%s`", v_pred), as.name(v_resp))
     # The OLS fit, with a predictor at an offset (1e8 plus a spread of 1, a
     # timestamp in seconds), which lm() drops as collinear with the
     # intercept or fits on the rounding of the offset, taken about its
@@ -4055,10 +4061,10 @@ estimate_sac_range <- function(points_sf, response_var,
     # a predictor, and its design is the one the tests below read; the
     # centres go with it, for the test of a constant (.rounding_design()).
     ols <- function(d) {
-      P <- .centre_columns(d[predictor_vars])
+      P <- .centre_columns(d[v_pred])
       cen <- attr(P, "centres")
       attr(P, "centres") <- NULL
-      d[predictor_vars] <- P
+      d[v_pred] <- P
       f <- try(stats::lm(fml, data = d), silent = TRUE)
       if (!is.null(cen) && !inherits(f, "try-error")) attr(f, "centres") <- cen
       f
@@ -4081,32 +4087,32 @@ estimate_sac_range <- function(points_sf, response_var,
           y_centre <- .residual_centre(y0, bounded = FALSE)
       }
     }
-    if (y_centre != 0) df[[response_var]] <- df[[response_var]] - y_centre
+    if (y_centre != 0) df[[v_resp]] <- df[[v_resp]] - y_centre
     # REML: trend and covariance fitted together, so the trend is a GLS fit
     # under the fitted correlation and the range is the REML estimate, not a
     # variogram of residuals.  On failure the OLS path below runs instead.
     if (identical(detrend, "reml")) {
       df$.sac_x <- xy[, 1L]; df$.sac_y <- xy[, 2L]
-      mf <- df[, c(response_var, predictor_vars, ".sac_x", ".sac_y"), drop = FALSE]
+      mf <- df[, c(v_resp, v_pred, ".sac_x", ".sac_y"), drop = FALSE]
       # A predictor at an offset (1e8 plus a spread of 1), on which gls()
       # fails, is taken about its centre (.centre_columns()), as in the OLS
       # fit.  The fit does not change under a shift of a predictor; the
       # design the tests below read is this one, and the centres go with it
       # for the test of a constant (.rounding_design()).
-      P <- .centre_columns(mf[predictor_vars])
+      P <- .centre_columns(mf[v_pred])
       reml_centres <- attr(P, "centres")
       attr(P, "centres") <- NULL
-      mf[predictor_vars] <- P
+      mf[v_pred] <- P
       # The response at an offset too (1e8 plus a spread of 2), on which
       # gls() fails as well, by the same bound.  The fit of a model with an
       # intercept does not change under a shift of the response but for its
       # intercept, to which the centre is added back below.  `y_centre`
       # (above) takes a response off only where its raw values lose their
       # spread, which lm() needs and gls() needs well before.
-      R <- .centre_columns(mf[response_var])
+      R <- .centre_columns(mf[v_resp])
       reml_y_centre <- if (is.null(attr(R, "centres"))) 0 else attr(R, "centres")[1L]
       attr(R, "centres") <- NULL
-      mf[response_var] <- R
+      mf[v_resp] <- R
       # In the caller's unit, with no floor: a floor of 1 in that unit set
       # the starting ranges of a layer under 1 km across in km, and not in
       # metres.  At least 30 locations reach here, so it is positive.
@@ -4115,11 +4121,12 @@ estimate_sac_range <- function(points_sf, response_var,
       # gls() gives it no coefficient.
       mf <- droplevels(mf)
       # gls() parses the variables' names, and stops on one that is not
-      # syntactic ("resp 1"), so it is given plain names in that case.  The
-      # columns of its design come in the same order.
+      # syntactic ("resp 1") or is `pi`, which nlme takes for the constant
+      # and leaves out of the data, so it is given plain names in that case.
+      # The columns of its design come in the same order.
       mf_fit <- mf; fml_fit <- fml
-      vn <- c(response_var, predictor_vars)
-      if (any(vn != make.names(vn))) {
+      vn <- c(v_resp, v_pred)
+      if (any(vn != make.names(vn) | vn == "pi")) {
         plain <- sprintf(".sac_v%d", seq_along(vn))
         names(mf_fit)[seq_along(vn)] <- plain
         fml_fit <- stats::reformulate(plain[-1L], as.name(plain[1L]))
@@ -4170,7 +4177,7 @@ estimate_sac_range <- function(points_sf, response_var,
           .warn_and_log("estimate_sac_range(): the REML trend coefficients do not match the design; falling back to OLS detrending.")
           reml_fit <- NULL
         } else {
-          y <- as.numeric(mf[[response_var]] - X %*% b)
+          y <- as.numeric(mf[[v_resp]] - X %*% b)
           X_design <- X
           b_design <- b
           # The intercept of the response as the tests below read it, less
