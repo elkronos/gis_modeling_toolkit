@@ -235,6 +235,14 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
            ". A POSIXlt is one: convert it with as.POSIXct()." else "",
          call. = FALSE)
 
+  # is.numeric() is TRUE for a 'units' column (sf::st_area() returns one), and
+  # arithmetic between it and bare predictions stopped each fit, or its
+  # metrics, with "both operands of the expression should be "units" objects".
+  if (require_response && inherits(data_sf[[response_var]], "units"))
+    stop("prep_model_data(): response '", response_var, "' is a 'units' column (in [",
+         as.character(units(data_sf[[response_var]])), "]), which the models do not ",
+         "take. Convert it to plain numbers with as.numeric().", call. = FALSE)
+
   # Coerce unless every geometry is already a plain POINT.  MULTIPOINT must
   # be coerced too: a multi-vertex MULTIPOINT survives st_coordinates() with
   # one row per *vertex*, misaligning coordinates with data rows downstream

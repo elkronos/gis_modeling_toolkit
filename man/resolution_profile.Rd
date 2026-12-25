@@ -101,7 +101,7 @@ handed on (see \code{refit_rows} under "Value"); a profile with an
 estimate scores it on every row in the cells of the centres fitted, and
 hands those centres on.}
 
-\item{nstart}{Starts per level; the best is kept.  They are k-means++
+\item{nstart}{Starts per level, at most 1,000,000; the best is kept.  They are k-means++
 starts unless \code{init} says otherwise.  \code{NULL} (default) is the
 kind's own number: 3 for the kind \code{"density"} and 25 for the kind
 \code{"kmeans"}.  A number is run under either \code{partition}.

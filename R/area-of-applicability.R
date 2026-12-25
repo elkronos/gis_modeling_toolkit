@@ -134,6 +134,18 @@
                    v, class(tr[[v]])[1L], class(nw[[v]])[1L]), call. = FALSE)
     if (inherits(tr[[v]], "difftime") && inherits(nw[[v]], "difftime"))
       units(nw[[v]]) <- units(tr[[v]])
+    # Kilometres against the metres of the training data moved a training
+    # row's own index from 0 to 0.28.
+    if (.units_differ(tr[[v]], nw[[v]]))
+      nw[[v]] <- tryCatch({
+        units(nw[[v]]) <- units(tr[[v]])
+        nw[[v]]
+      }, error = function(e)
+        stop(sprintf(paste0("area_of_applicability(): predictor '%s' is in [%s] ",
+                            "in the training data and in [%s] in `newdata`, which ",
+                            "does not convert to it."), v,
+                     as.character(units(tr[[v]])), as.character(units(nw[[v]]))),
+             call. = FALSE))
   }
 
   if (length(cat_vars) == 0L || identical(categorical, "refuse")) {
@@ -971,7 +983,9 @@
   }
   if (any(seen == 0L))
     stop(sprintf(paste0("area_of_applicability(): %d training row(s) are in no ",
-                        "test fold, so they have no reference distance."),
+                        "test fold, so they have no reference distance. Folds ",
+                        "thinned by make_folds(max_test = ) leave rows out: ",
+                        "pass folds that hold every row out once."),
                  sum(seen == 0L)), call. = FALSE)
   out
 }
@@ -1469,8 +1483,10 @@
 #'   they are dropped from the folds, and a label vector with one entry per
 #'   row of that layer loses theirs. Also
 #'   as in \code{cv_*()}, a \code{make_folds()} result built on other data
-#'   (another layer, or these rows in another order) is refused.  That check
-#'   is skipped when the folds were built on polygons and the training data
+#'   (another layer, or these rows in another order) is refused.
+#'   Every training row has to be in one test fold, so folds that
+#'   \code{make_folds(max_test = )} thinned are refused here. The check of the
+#'   layer is skipped when the folds were built on polygons and the training data
 #'   are the points a fit reduced them to.
 #' @param threshold Optional numeric override for the DI threshold of the
 #'   predictor index. The location index, when there is one, always takes its

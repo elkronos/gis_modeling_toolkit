@@ -8,28 +8,62 @@
 
 #' Mean correlation between two random points in a rectangle
 #'
-#' Quadrature on a fixed \eqn{q \times q} grid over the unit square, scaled to
-#' a rectangle of sides \code{sx} and \code{sy}: the mean of the correlation
-#' function over the off-diagonal pairs of grid points.  For a square cell
+#' The separations of two uniform points along the sides are independent, each
+#' with density \eqn{2(1 - d/s)/s} on \eqn{(0, s)}, so the mean is a double
+#' integral over them.  It is taken by the midpoint rule on a
+#' \eqn{q \times q} grid whose steps shrink towards zero separation
+#' (\eqn{d = s u^3}), where a correlation with a range short against the
+#' block has its mass.  The mean over the pairs of a regular grid of points
+#' missed that mass: at a range parameter of 1 percent of the side it gave an
+#' eighth of the value.  For a square cell
 #' this is the quantity Krige's additivity relation needs.  The variance of
 #' the average of a stationary field over a block is the partial sill times
 #' this mean correlation.
 #'
 #' @param cor_fn Correlation function of distance, from
-#'   \code{.vgm_correlation_fn()} (it already excludes the nugget).
+#'   \code{.structured_correlation_fn()}: 1 at distance zero, without the
+#'   nugget.
 #' @param sx,sy Rectangle sides in the coordinate units.
-#' @param q Grid points per side.  400 pairs of pairs at \code{q = 20}; the
-#'   quadrature error is well below the sampling noise it feeds into.
+#' @param q Steps along each side.  At 100 the value is within 0.1 percent of
+#'   the integral for an exponential correlation with a range parameter down
+#'   to 1 percent of the side.
 #' @return A scalar in \eqn{[0, 1]}.
 #' @keywords internal
 #' @noRd
-.rbar_rect <- function(cor_fn, sx, sy, q = 20L) {
+.rbar_rect <- function(cor_fn, sx, sy, q = 100L) {
   if (!is.finite(sx) || !is.finite(sy) || sx <= 0 || sy <= 0) return(NA_real_)
-  u  <- (seq_len(q) - 0.5) / q
-  g  <- as.matrix(expand.grid(x = u * sx, y = u * sy))
-  d  <- as.numeric(stats::dist(g))            # off-diagonal pairs, once each
-  r  <- as.numeric(cor_fn(d))
-  mean(r[is.finite(r)])
+  u <- (seq_len(q) - 0.5) / q
+  t <- u^3                                    # separation as a share of the side
+  w <- (1 - t) * u^2                          # density times the step's length
+  w <- w / sum(w)
+  d <- sqrt(outer((t * sx)^2, (t * sy)^2, `+`))
+  r <- as.numeric(cor_fn(as.numeric(d)))
+  ok <- is.finite(r)
+  if (!any(ok)) return(NaN)
+  ww <- as.numeric(outer(w, w))
+  sum(r[ok] * ww[ok]) / sum(ww[ok])
+}
+
+
+#' The correlation of a variogram's structured part
+#'
+#' \code{.vgm_correlation_fn()} gives the correlation of two observations,
+#' \eqn{c r(h) / (c_0 + c)}: the nugget is in its denominator, as the design
+#' effects need it.  Krige's relation, as \code{.reliability_at()} applies it,
+#' has the nugget in a term of its own and needs \eqn{r(h)}, which is 1 at
+#' distance zero.  Given the first, it charged the nugget twice, and
+#' \code{reliability} read 0.40 where 40 simulated fields gave 0.70 (nugget
+#' twice the partial sill, 9 points a cell).
+#'
+#' @param cor_fn From \code{.vgm_correlation_fn()}.
+#' @param nugget,psill Nugget and total partial sill of the same model.
+#' @return A function of distance.
+#' @keywords internal
+#' @noRd
+.structured_correlation_fn <- function(cor_fn, nugget, psill) {
+  force(cor_fn)
+  up <- (nugget + psill) / psill
+  function(h) pmin(as.numeric(cor_fn(h)) * up, 1)
 }
 
 
@@ -118,9 +152,11 @@
 #' Measured on 600 points in a 3000 x 120 strip, reliability picked 8 cells
 #' axis-aligned and 2 rotated by 45 degrees (10 and 8 on a square), while
 #' the hull's area did not move; over the hull both orientations pick 6
-#' (10 on the square).  The grid is isotropic, where \code{.rbar_rect()}'s
-#' \eqn{q \times q} grid on a thin rectangle is 25 times coarser along it
-#' than across.
+#' (10 on the square).  The grid holds no
+#' pair closer than its spacing, where most of the value lies when the range
+#' is short against the domain; that part is added from a square of the same
+#' area, whose value \code{.rbar_rect()} gives, less what a grid as fine
+#' gives on it.
 #'
 #' The grid is laid over the bounding box, at a spacing \eqn{s} that follows
 #' the domain's area, where the domain's width (the short side of its
@@ -150,7 +186,7 @@
   bb <- sf::st_bbox(domain)
   w  <- as.numeric(bb[["xmax"]] - bb[["xmin"]]); h <- as.numeric(bb[["ymax"]] - bb[["ymin"]])
   if (!is.finite(area) || area <= 0 || !is.finite(w) || !is.finite(h) || w <= 0 || h <= 0)
-    return(.rbar_rect(cor_fn, w, h, q))
+    return(.rbar_rect(cor_fn, w, h))
   # Spacing for about q^2 points inside the domain, but never more than 40
   # q^2 grid nodes over the box, so a sliver of a hull costs no more than a
   # point-in-polygon test on 16,000 points.
@@ -174,7 +210,7 @@
     # rectangle of least area, rotated back to the CRS frame.
     if (is.null(rect)) rect <- .least_area_rect(domain)
     if (!is.finite(rect$W) || !is.finite(rect$L) || rect$W <= 0)
-      return(.rbar_rect(cor_fn, w, h, q))
+      return(.rbar_rect(cor_fn, w, h))
     sp <- sqrt(rect$L * rect$W) / q
     k  <- max(1L, as.integer(floor(rect$W / sp)))
     nq <- max(1L, as.integer(round(q^2 / (4 * k))))
@@ -198,9 +234,22 @@
   inside <- lengths(sf::st_intersects(
     sf::st_as_sf(as.data.frame(g), coords = c("x", "y"), crs = sf::st_crs(domain)),
     domain)) > 0L
-  if (sum(inside) < 10L) return(.rbar_rect(cor_fn, w, h, q))
-  r <- as.numeric(cor_fn(as.numeric(stats::dist(g[inside, , drop = FALSE]))))
-  mean(r[is.finite(r)])
+  m <- sum(inside)
+  if (m < 10L) return(.rbar_rect(cor_fn, w, h))
+  pairs_mean <- function(g) {
+    r <- as.numeric(cor_fn(as.numeric(stats::dist(g))))
+    mean(r[is.finite(r)])
+  }
+  out <- pairs_mean(g[inside, , drop = FALSE])
+  if (!fits) return(out)
+  # What the grid misses of pairs closer than its spacing, read off a square
+  # of the same area under a grid as fine, where the value is known.
+  side <- sqrt(area)
+  k    <- max(2L, as.integer(round(sqrt(m))))
+  u    <- (seq_len(k) - 0.5) * side / k
+  miss <- .rbar_rect(cor_fn, side, side) - pairs_mean(as.matrix(expand.grid(u, u)))
+  if (is.finite(miss)) out <- min(max(out + miss, 0), 1)
+  out
 }
 
 
@@ -241,7 +290,8 @@
 #' @param area Domain area in coordinate units squared.
 #' @param n_total Points in the layer.
 #' @param nugget,psill Nugget and total partial sill of the variogram model.
-#' @param cor_fn Correlation function of distance.
+#' @param cor_fn Correlation function of distance without the nugget, from
+#'   \code{.structured_correlation_fn()}.
 #' @param rbar_V Mean within-domain correlation (precomputed).
 #' @return A scalar in \eqn{[0, 1]}, or \code{NA_real_}.
 #' @keywords internal
@@ -1501,7 +1551,7 @@
 #'   handed on (see \code{refit_rows} under "Value"); a profile with an
 #'   estimate scores it on every row in the cells of the centres fitted, and
 #'   hands those centres on.
-#' @param nstart Starts per level; the best is kept.  They are k-means++
+#' @param nstart Starts per level, at most 1,000,000; the best is kept.  They are k-means++
 #'   starts unless \code{init} says otherwise.  \code{NULL} (default) is the
 #'   kind's own number: 3 for the kind \code{"density"} and 25 for the kind
 #'   \code{"kmeans"}.  A number is run under either \code{partition}.
@@ -1978,6 +2028,8 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
     nstart <- if (identical(partition, "density")) .NSTART_DENSITY else 25L
   if (!is.numeric(nstart) || length(nstart) != 1L || !is.finite(nstart) || nstart < 1)
     stop("resolution_profile(): `nstart` must be NULL or a single number >= 1.", call. = FALSE)
+  if (nstart > 1e6)
+    stop("resolution_profile(): `nstart` can be at most 1,000,000.", call. = FALSE)
   nstart <- as.integer(nstart)
   # The kind of partition every level of the ladder is built with, and how its
   # starts are drawn (R/partition.R).  `part` is the record the profile, its
@@ -2004,7 +2056,11 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
     stop("resolution_profile(): `n_levels` must be a single number >= 2.", call. = FALSE)
   if (!is.numeric(sample_n) || length(sample_n) != 1L || !is.finite(sample_n) || sample_n < 3)
     stop("resolution_profile(): `sample_n` must be a single number >= 3.", call. = FALSE)
-  min_cell_n <- as.integer(floor(min_cell_n))
+  # Above R's largest integer as.integer() gives NA.  The steps of the ladder
+  # are rounded to whole counts, so 100,000 of them give every count a layer
+  # can use.
+  min_cell_n <- as.integer(min(floor(min_cell_n), .Machine$integer.max))
+  n_levels   <- min(n_levels, 1e5)
   has_resp <- !is.null(response_var)
   has_pred <- !is.null(predictor_vars) && length(predictor_vars) > 0L
   if (has_pred && !has_resp)
@@ -2678,6 +2734,7 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
                    as.logical(attr(sac, "detrended")) else NA)
       if (!is.finite(vg$nugget)) vg$nugget <- 0
       if (!is.finite(vg$psill) || vg$psill <= 0) vg <- NULL
+      else vg$cor_fn <- .structured_correlation_fn(cor_fn, vg$nugget, vg$psill)
     }
     # The semivariance of nearest-neighbour pairs, which estimate_sac_range()
     # computes with no model (attr(sac, "short_lag_semivariance")).  A

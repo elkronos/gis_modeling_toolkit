@@ -232,7 +232,9 @@
 #' \code{parallel} runs outcomes side by side, each on one thread, and gives
 #' the same results as a sequential run.  GWR models run afterwards, one at a
 #' time, for the reason \code{\link{cv_gwr}()} does not run its folds in
-#' parallel.  Windows runs everything in sequence.
+#' parallel.  So do Bayesian models: Stan's compiler for \pkg{rstan} can crash
+#' in a parallel worker.  Their chains can run in parallel instead, with
+#' \code{model_args = list(Bayesian = list(cores = 4))}.  Windows runs everything in sequence.
 #'
 #' @param data_sf An sf object with the responses, predictors and geometry.
 #' @param outcomes The responses: a character vector, or a data frame; see
@@ -325,6 +327,15 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
     stop("model_outcomes(): `cv` and `fit` are both FALSE, so there is ",
          "nothing to do.", call. = FALSE)
   metrics <- .check_metrics_fn(metrics, "model_outcomes")
+  # Two columns of one name were both renamed, and `status`, which print()
+  # and the warning about failed outcomes read, was gone.
+  own <- intersect(.user_metric_names(metrics),
+                   c("label", "response_var", "model", "family", "status", "n",
+                     "n_folds", "n_folds_ok", "n_warnings", "error"))
+  if (length(own))
+    stop("model_outcomes(): `metrics` returns ", paste(sQuote(own, FALSE), collapse = ", "),
+         ", the name of a column of the outcome table. Use other names.",
+         call. = FALSE)
   tasks <- .outcome_tasks(outcomes,
                           setdiff(names(data_sf), attr(data_sf, "sf_column")),
                           predictor_vars, model, family, model_args)
@@ -372,7 +383,10 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
     .run_outcome(tasks[[i]], pts, folds, k, seeds[i], metrics, cv, fit, one_thread)
   }
   results <- vector("list", length(tasks))
-  forked <- if (cores > 1L) which(models != "GWR") else integer(0)
+  # rstan::stanc() runs in a V8 engine set up when rstan is loaded, as it is
+  # by now where a Bayesian model is asked for, and that engine does not
+  # survive a fork: every worker crashed.
+  forked <- if (cores > 1L) which(!models %in% c("GWR", "Bayesian")) else integer(0)
   if (length(forked))
     results[forked] <- parallel::mclapply(forked, run, one_thread = TRUE,
                                           mc.cores = cores, mc.preschedule = FALSE)

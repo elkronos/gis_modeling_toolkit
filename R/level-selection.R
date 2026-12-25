@@ -1152,6 +1152,9 @@ determine_optimal_levels <- function(data_sf, max_levels = 12L, top_n = 3L,
          call. = FALSE)
   if (max_levels > .Machine$integer.max) max_levels <- nrow(data_sf)
   if (top_n > .Machine$integer.max) top_n <- nrow(data_sf)
+  # -Inf is below every count, as -1 is.
+  max_levels <- max(max_levels, -1)
+  top_n      <- max(top_n, -1)
   # A named column that is not there is an error, as it is in
   # resolution_profile().  It used to count as "no model variables": a typo
   # in response_var silently kept the geometric criterion that supplying both

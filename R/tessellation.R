@@ -752,7 +752,10 @@
 #' @noRd
 .project_for_grid <- function(boundary, caller = "create_grid_polygons") {
   crs0 <- sf::st_crs(boundary)
+  boundary <- .follow_edges(boundary, NULL)
   proj <- ensure_projected(boundary)
+  if (is.na(crs0) && identical(attr(proj, "crs_assumed"), "EPSG:4326"))
+    proj <- ensure_projected(.follow_edges(sf::st_set_crs(boundary, 4326), NULL))
   lonlat <- .is_longlat(boundary) ||
     (is.na(crs0) && identical(attr(proj, "crs_assumed"), "EPSG:4326"))
   if (!lonlat) return(proj)
@@ -769,15 +772,16 @@
 #' @param proj The boundary in the automatically chosen (distance) CRS.
 #' @param src The same boundary in lon/lat.
 #' @param caller Function name for the log line.
+#' @param points The points the boundary goes with, for \code{.follow_edges()}.
 #' @return \code{NULL} when the CRS of \code{proj} distorts areas across it by
 #'   no more than \code{.area_error_tol}; otherwise \code{src} projected with
 #'   \code{ensure_projected(purpose = "area")}, after a logged warning.
 #' @keywords internal
 #' @noRd
-.equal_area_grid_crs <- function(proj, src, caller) {
+.equal_area_grid_crs <- function(proj, src, caller, points = NULL) {
   err <- .crs_area_error(proj, grid = TRUE)
   if (!is.finite(err) || err <= .area_error_tol) return(NULL)
-  eq  <- ensure_projected(src, purpose = "area")
+  eq  <- ensure_projected(.follow_edges(src, NULL, points), purpose = "area")
   .log_warn(paste0("%s(): %s distorts areas across this boundary by up to %.1f%%, ",
                    "so its cells would not be equal-area; laying the grid in %s ",
                    "(ensure_projected(purpose = \"area\")) instead. Pass `crs` ",
@@ -3250,7 +3254,7 @@ build_tessellation <- function(
   if (lonlat_work && method %in% c("hex", "square") && !is.null(boundary)) {
     src <- if (!is.null(boundary_ll) && .is_longlat(boundary_ll)) boundary_ll
            else sf::st_transform(boundary, 4326)
-    eq  <- .equal_area_grid_crs(boundary, src, "build_tessellation")
+    eq  <- .equal_area_grid_crs(boundary, src, "build_tessellation", points_sf)
     if (!is.null(eq)) {
       boundary  <- .safe_make_valid(eq)
       attr(boundary, "crs_choice") <- NULL
@@ -3485,7 +3489,12 @@ build_tessellation <- function(
       # was split into other triangles, some of them flat.  In the frame the
       # lattice is the same in every unit and origin.  Rings below use the
       # original coordinates, so the output coordinates are untouched.
-      tri_idx <- try(geometry::delaunayn(.kmeans_frame(coords)$z), silent = TRUE)
+      # qhull also settles such ties by the order it is given the points in,
+      # so it gets them sorted, whatever order the rows are in.
+      z       <- .kmeans_frame(coords)$z
+      by_xy   <- order(z[, 1L], z[, 2L])
+      tri_idx <- try(geometry::delaunayn(z[by_xy, , drop = FALSE]), silent = TRUE)
+      if (!inherits(tri_idx, "try-error")) tri_idx[] <- by_xy[tri_idx]
       why_geos <- if (inherits(tri_idx, "try-error"))
         sprintf("geometry::delaunayn() failed (%s)",
                 trimws(conditionMessage(attr(tri_idx, "condition"))))

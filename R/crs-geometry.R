@@ -240,6 +240,7 @@
   if (!inherits(x, c("sf", "sfc"))) return(list(crs = sf::NA_crs_, candidates = NULL))
   crs <- sf::st_crs(x)
   if (!is.na(crs) && !.is_longlat(x)) return(list(crs = crs, candidates = NULL))
+  x <- .typed_points(x)
   # Rows without a location (a coordinate that is not finite or lies beyond
   # .POOL_XY_MAX) take no part in the choice: the box, the longitudes of the
   # wrap test, the centre and the scores are read as with those rows empty.
@@ -2974,7 +2975,9 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   }
   multi <- c("MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION")
   idx   <- which(as.character(sf::st_geometry_type(x, by_geometry = TRUE)) %in% multi)
-  if (!length(idx)) return(x)
+  # sf::st_is_empty(), which most callers go on to, stops on points in an
+  # sfc_GEOMETRY column with sf 1.0-15.
+  if (!length(idx)) return(.typed_points(x))
 
   # Emptiness read off the structure, without a GEOS call per part: a matrix
   # with no rows (a LINESTRING or a ring; sf refuses NA in one), a POINT with
@@ -3664,6 +3667,37 @@ coerce_to_points <- function(
     res
   }
 
+  # The longitudes and latitudes of a line, and two measures of it: whether
+  # EPSG:3857 would move its midpoint by more than about 1% of its length (see
+  # line_points()), and whether a chord between its ends would.
+  lonlat_of <- function(l)
+    if (is.list(l)) do.call(rbind, lapply(unclass(l), function(m) m[, 1:2, drop = FALSE]))
+    else unclass(l)[, 1:2, drop = FALSE]
+  is_long <- function(m, chord = FALSE) {
+    if (is.null(m) || !nrow(m) || !all(is.finite(m))) return(FALSE)
+    m   <- m * pi / 180
+    lat <- min(max(abs(m[, 2L])), 1.55)
+    diff(range(m[, 2L])) * tan(lat) > 0.08 ||
+      (chord && diff(range(m[, 1L])) * sin(lat) > 0.08)
+  }
+
+  # Such a line with a vertex at least every degree: its edges are straight in
+  # degrees, and in a projection the chord between two far vertices is not.
+  follow_degrees <- function(l) {
+    along <- function(m) {
+      k <- nrow(m)
+      if (is.null(k) || k < 2L) return(m)
+      step <- m[-1L, , drop = FALSE] - m[-k, , drop = FALSE]
+      n <- pmax(1, ceiling(sqrt(rowSums(step[, 1:2, drop = FALSE]^2))))
+      i <- rep.int(seq_along(n), n)
+      rbind(m[i, , drop = FALSE] + step[i, , drop = FALSE] * ((sequence(n) - 1) / n[i]),
+            m[k, , drop = FALSE], deparse.level = 0)
+    }
+    at <- class(l)
+    out <- if (is.list(l)) lapply(unclass(l), along) else along(unclass(l))
+    structure(out, class = at)
+  }
+
   # The points `reduce` takes of the lines `lines` (rows `rows` of `x`) in
   # their temporary projection.  A layer that covers the globe has no local
   # projection and gets EPSG:3857, which is cut at longitude 180: a line
@@ -3671,13 +3705,34 @@ coerce_to_points <- function(
   # its midpoint came out at longitude 0, without a word.  Such a row
   # (.across_180()) is projected about its own middle, with the others whose
   # middle is in the same 5 degree square: one projection takes 50 ms, and
-  # one per line took 8 seconds over 150 lines.
+  # one per line took 8 seconds over 150 lines.  So is a line whose midpoint
+  # EPSG:3857 moves by more than about 1% of its length, which it does along
+  # the meridian by (length in radians) x tan(latitude) / 8: that of (0, 0) to
+  # (0, 60) came out at latitude 35.3.  Few lines are that long, so few need a
+  # projection of their own.
   line_points <- function(lines, rows, reduce) {
+    over <- integer(0)
+    # is_ll first: assume_ll() reads a layer without a CRS alone.
+    if (tmp_project && (is_ll || (is.na(crs) && isTRUE(assume_ll())))) {
+      # A line across longitude 180 is measured and followed the short way
+      # round (from 179.5 to 180.5).
+      am   <- .across_180(lines, assume_ll)
+      flat <- unclass(lines)
+      flat[am$rows] <- unclass(am$unwrapped)
+      attributes(flat) <- NULL
+      ll   <- lapply(flat, lonlat_of)
+      far  <- which(vapply(ll, is_long, logical(1), chord = TRUE))
+      lines[far] <- lapply(flat[far], follow_degrees)
+      # So is one written past 180 itself (179 to 181), which EPSG:3857 cuts.
+      past <- vapply(ll, function(m) !is.null(m) && nrow(m) > 0L &&
+        (any(m[, 1L] > 180) && any(m[, 1L] < 180) ||
+           any(m[, 1L] < -180) && any(m[, 1L] > -180)), logical(1))
+      over <- unique(c(am$rows, which(past | vapply(ll, is_long, logical(1)))))
+    }
     sfd  <- sf::st_sf(geometry = lines)
     proj <- if (tmp_project) projected_lines(sfd, rows) else sfd
     pts  <- reduce(proj)
     if (tmp_project && is.null(attr(proj, "crs_choice"))) {
-      over <- .across_180(lines, assume_ll)$rows
       # The first projection has said that the layer has no CRS.
       if (length(over) && is.na(sf::st_crs(sfd))) sf::st_crs(sfd) <- 4326
       square <- vapply(lines[over], function(l) {

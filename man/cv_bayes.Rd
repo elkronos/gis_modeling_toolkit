@@ -112,7 +112,10 @@ cores.  Default \code{FALSE} (sequential).  Mind the memory: every fold
 compiles its own Stan model, and one compilation can take several GB, so
 \code{parallel = n} runs \code{n} of them at once.  A compiler killed for lack of
 memory fails its fold with \pkg{rstan}'s \code{"invalid connection"} error,
-which \code{fold_status} records; use fewer cores if you see it.}
+which \code{fold_status} records; use fewer cores if you see it.  With the
+\pkg{rstan} backend the folds run one at a time, with a warning, once
+\pkg{rstan} is loaded in the session (by an earlier Bayesian fit, say):
+its compiler crashes in forked workers.}
 
 \item{metrics}{Optional scoring function of your own, a
 \verb{function(y, yhat)} returning a named numeric vector; its names become

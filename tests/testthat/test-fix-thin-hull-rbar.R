@@ -31,12 +31,13 @@
 }
 
 # The box grid as .rbar_domain() laid it before the fix, for the layers that
-# keep it.  .thr_frame_grid() below is the decided layout of a thin hull.
+# keep it, plus what such a grid misses at short separations: the integral
+# over a square of the same area less a grid of as many nodes on it.  .thr_frame_grid() below is the decided layout of a thin hull.
 .thr_box_grid <- function(cor_fn, domain, area, q = 20L) {
   bb <- sf::st_bbox(domain)
   w  <- as.numeric(bb[["xmax"]] - bb[["xmin"]]); h <- as.numeric(bb[["ymax"]] - bb[["ymin"]])
   if (!is.finite(area) || area <= 0 || !is.finite(w) || !is.finite(h) || w <= 0 || h <= 0)
-    return(.rbar_rect(cor_fn, w, h, q))
+    return(.rbar_rect(cor_fn, w, h))
   s  <- max(sqrt(area) / q, sqrt(w * h / (40 * q^2)))
   gx <- seq(bb[["xmin"]] + s / 2, bb[["xmax"]], by = s)
   gy <- seq(bb[["ymin"]] + s / 2, bb[["ymax"]], by = s)
@@ -44,9 +45,12 @@
   inside <- lengths(sf::st_intersects(
     sf::st_as_sf(as.data.frame(g), coords = c("x", "y"), crs = sf::st_crs(domain)),
     domain)) > 0L
-  if (sum(inside) < 10L) return(.rbar_rect(cor_fn, w, h, q))
-  r <- as.numeric(cor_fn(as.numeric(stats::dist(g[inside, , drop = FALSE]))))
-  mean(r[is.finite(r)])
+  if (sum(inside) < 10L) return(.rbar_rect(cor_fn, w, h))
+  pairs <- function(g) mean(as.numeric(cor_fn(as.numeric(stats::dist(g)))))
+  k  <- as.integer(round(sqrt(sum(inside))))
+  u  <- (seq_len(k) - 0.5) * sqrt(area) / k
+  pairs(g[inside, , drop = FALSE]) +
+    (.rbar_rect(cor_fn, sqrt(area), sqrt(area)) - pairs(as.matrix(expand.grid(u, u))))
 }
 
 # The layout of a hull narrower than 2 s, written out from the decision: in

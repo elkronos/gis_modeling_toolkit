@@ -122,7 +122,8 @@
 #' @param ... For `cv_block_size_sweep()`, passed to [cv_spatial()] at every
 #'   size (`predict_args`, `p`, `parallel`, `metrics`, ...); `block_size`,
 #'   `folds`, `k`, `seed` and `auto_range` are set here and cannot be passed.
-#'   Ignored by `plot()`.
+#'   `boundary` and `pointize` shape the folds too, as they do in
+#'   [cv_spatial()].  Ignored by `plot()`.
 #' @param x A `block_size_sweep`, for `plot()`.
 #' @return A data.frame of class `"block_size_sweep"` with one row per
 #'   cross-validation: `block_size` (`NA` for the random reference),
@@ -200,7 +201,14 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
   # Stamped before preparation, so that the folds name rows of `data_sf`.
   if (!("..row_id" %in% names(data_sf))) data_sf$..row_id <- seq_len(nrow(data_sf))
   .check_row_ids(data_sf$..row_id, "cv_block_size_sweep")
-  pts <- prep_model_data(data_sf, response_var, predictor_vars)
+  # `boundary` and `pointize` for cv_spatial() shape the folds as well: rows
+  # are placed at the points it fits them at, and the blocks are laid over
+  # the boundary, as its own folds are.
+  if (!is.null(dots[["boundary"]]))
+    dots$boundary <- .cv_boundary_crs(dots[["boundary"]], "cv_block_size_sweep")
+  pts <- prep_model_data(data_sf, response_var, predictor_vars, dots[["boundary"]],
+                         dots[["pointize"]] %||% "auto")
+  fold_boundary <- .cv_boundary_crs(dots[["boundary"]], "cv_block_size_sweep", to = pts)
   bb  <- sf::st_bbox(pts)
   crs_lbl <- .fold_crs_label(pts)
   if (is.na(crs_lbl)) crs_lbl <- "the data's CRS"
@@ -214,6 +222,27 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
     stop("cv_block_size_sweep(): the data have no extent to build blocks over.",
          call. = FALSE)
 
+  # The extent make_folds() lays its grid over: the boundary, when there is
+  # one, in the CRS of the points and with them.  Which sizes hold k blocks,
+  # and which need too many, is counted over it.  The default ladder is sized
+  # by the points, which are what a fold holds.
+  bb_all <- bb
+  finest <- side / 25
+  if (!is.null(fold_boundary)) {
+    b <- sf::st_geometry(fold_boundary)
+    if (!is.na(sf::st_crs(b)) && !is.na(sf::st_crs(pts)) &&
+        sf::st_crs(b) != sf::st_crs(pts))
+      b <- suppressWarnings(.transform_keep_unlocated(
+        .follow_edges(b, sf::st_crs(pts), points = pts), sf::st_crs(pts)))
+    over <- rbind(as.numeric(bb), as.numeric(sf::st_bbox(b)))
+    bb_all[] <- c(min(over[, 1L], na.rm = TRUE), min(over[, 2L], na.rm = TRUE),
+                  max(over[, 3L], na.rm = TRUE), max(over[, 4L], na.rm = TRUE))
+    # A boundary far wider than the points: the ladder starts at the finest
+    # size whose grid over it stays under the limit on blocks.
+    finest <- max(finest, 1.01 * sqrt((bb_all[["xmax"]] - bb_all[["xmin"]]) *
+      (bb_all[["ymax"]] - bb_all[["ymin"]]) / .block_max_cells))
+  }
+
   default_ladder <- is.null(block_sizes)
   if (default_ladder) {
     if (!is.numeric(n_sizes) || length(n_sizes) != 1L || n_sizes < 1)
@@ -226,12 +255,13 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
     # The hair keeps floor(side / bs) at 2 rather than a floating-point 1.
     top <- .sweep_largest_size_for_k(bb, k, cap = side / 2 * (1 - 1e-9))
     if (!is.finite(top)) top <- side / 2 * (1 - 1e-9)
-    block_sizes <- exp(seq(log(side / 25), log(top),
+    finest <- min(finest, top)
+    block_sizes <- exp(seq(log(finest), log(top),
                            length.out = as.integer(n_sizes)))
     # exp(log(x)) is not x to the bit.  The bottom rung divides the shorter
     # side into exactly 25, so its last bits decided between 24 and 25 blocks
     # and moved with the unit; the ends are set exactly.
-    block_sizes[1L] <- side / 25
+    block_sizes[1L] <- finest
     if (length(block_sizes) > 1L) block_sizes[length(block_sizes)] <- top
   } else {
     # A `units` object passes is.numeric() and then fails the comparison
@@ -244,6 +274,8 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
            else "a value of length 0", ".", call. = FALSE)
     block_sizes <- sort(unique(as.numeric(block_sizes)))
   }
+  bb <- bb_all
+  w  <- as.numeric(bb["xmax"] - bb["xmin"]); h <- as.numeric(bb["ymax"] - bb["ymin"])
   # Every point on the curve is a k-fold CV of the same shape: drop the sizes
   # whose grid holds fewer than k blocks (make_folds() would lower k there).
   n_blocks <- vapply(block_sizes, function(bs) {
@@ -424,7 +456,8 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
       if (identical(method, "random_kfold"))
         make_folds(pts, k = k, method = "random_kfold", seed = seed)
       else
-        make_folds(pts, k = k, method = "block_kfold", block_size = bs, seed = seed),
+        make_folds(pts, k = k, method = "block_kfold", block_size = bs, seed = seed,
+                   boundary = fold_boundary),
       spatialkit_k_reduced = function(w) invokeRestart("muffleWarning"))
     f$params$row_probe <- probe
     args <- c(list(data_sf = data_sf, response_var = response_var,

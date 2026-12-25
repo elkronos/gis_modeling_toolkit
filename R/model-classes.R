@@ -899,6 +899,8 @@ print.summary.spatial_fit <- function(x, ...) {
                     n_caution))
     }
   }
+  if (identical(x$class, "gam_fit") && !isTRUE(x$info$converged))
+    cat("\n  ** NOT CONVERGED: do not interpret this fit.\n")
   # What the basis could not hold changes how the metrics above read: a GP
   # that counted short-range structure as noise scores like one that found
   # none.  The same lines print() on the fit gives, for any status but "ok".
@@ -1076,6 +1078,13 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
          if ("draws" %in% shaped || inherits(object, "bayesian_fit"))
            ", or cv_bayes() for CRPS and interval coverage" else "",
          ".", call. = FALSE)
+  # On the scale of the link the predictions do not compare with the response.
+  if (inherits(object, "gam_fit") && is.character(dots$type) &&
+      length(dots$type) == 1L && !is.na(dots$type) && nzchar(dots$type) &&
+      startsWith("link", dots$type))
+    stop("model_metrics(): `type = \"link\"` cannot be passed through `...`: the ",
+         "metrics compare predictions with the response, on its own scale. ",
+         "Call predict() yourself for the link scale.", call. = FALSE)
   if (is.null(newdata)) {
     y_hat <- .fitted_checked(object, .caller = "model_metrics")
     y_obs <- sf::st_drop_geometry(object$data_sf)[[object$response_var]]
@@ -2812,9 +2821,32 @@ coef.bayesian_fit <- function(object, ...) {
                             "column to \"%s\" first."),
                      caller, cn, units(a), units(b), units(a)),
              call. = FALSE)
+      # The same for a 'units' column, which sf::st_distance() and
+      # sf::st_area() return: is.numeric() is TRUE for one, and metres after
+      # a fit in feet took a GWR's RMSE from 0.19 to 13.2.
+      if (.units_differ(a, b))
+        stop(sprintf(paste0("%s(): predictor '%s' was in [%s] at fit time but ",
+                            "is in [%s] in `newdata`. Convert the column with ",
+                            "units::set_units() first."),
+                     caller, cn, as.character(units(a)), as.character(units(b))),
+             call. = FALSE)
     }
   }
   invisible(newdata)
+}
+
+
+#' Are two 'units' columns in different units?
+#'
+#' A bare number beside a \code{units} column is taken to be on its unit, as
+#' it is beside a \code{difftime}.
+#'
+#' @param a,b The variable in the training data and in the other layer.
+#' @return \code{TRUE} or \code{FALSE}.
+#' @keywords internal
+#' @noRd
+.units_differ <- function(a, b) {
+  inherits(a, "units") && inherits(b, "units") && !identical(units(a), units(b))
 }
 
 

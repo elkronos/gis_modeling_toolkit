@@ -918,7 +918,7 @@ assign_features_to_polygons <- function(
   # not finite or lies beyond 1e150, read as given) is in no polygon too, but
   # for want of a location, not because the polygons miss it: the texts say
   # so, as build_tessellation() does, and keep their advice for the rest.
-  no_loc  <- sf::st_is_empty(f_geom) | unlocated_f
+  no_loc  <- sf::st_is_empty(.typed_points(f_geom)) | unlocated_f
   n_empty <- if (n_unassigned) sum(no_loc[unassigned_rows]) else 0L
   # Zero matches is almost never what the caller meant, and it is silent: the
   # function returns an empty sf and every downstream step reports zero rows
@@ -1457,29 +1457,37 @@ assign_features_to_polygons <- function(
   idx  <- attr(pieces, "idx")
   area <- signif(suppressWarnings(as.numeric(sf::st_area(pieces))), 9L)
   area[!is.finite(area)] <- 0
-  out_rows <- integer(0)
-  out_ids  <- p_sel[[join_id]][integer(0)]
+  tied_of  <- list()
+  tied_at  <- integer(0)
   for (s in split(seq_along(area), idx[, 1L])) {
     top <- max(area[s])
     if (!(top > 0)) next
-    tied <- sort(unique(idx[s[area[s] == top], 2L]))
+    tied <- as.integer(sort(unique(idx[s[area[s] == top], 2L])))
     if (length(tied) < 2L) next
-    pick <- if (identical(tie_break, "first")) tied[1L] else {
-      ga <- signif(suppressWarnings(as.numeric(sf::st_area(gp[tied]))), 9L)
-      ga[!is.finite(ga)] <- Inf
-      ctr <- vapply(gp[tied], function(g) {
-        bb <- sf::st_bbox(g)
-        c((bb[["xmin"]] + bb[["xmax"]]) / 2, (bb[["ymin"]] + bb[["ymax"]]) / 2)
-      }, numeric(2))
-      vm <- .vertex_means(gp[tied])
-      won <- tied[.tie_rule_rows(cbind(ga, ctr[2, ], ctr[1, ], vm[, 2L], vm[, 1L]),
-                                 rep(1L, length(tied)), tol)]
-      if (length(won) == 1L) won else NA_integer_
-    }
-    out_rows <- c(out_rows, rows[multi[idx[s[1L], 1L]]])
-    out_ids  <- c(out_ids, p_sel[[join_id]][pick])
+    tied_of[[length(tied_of) + 1L]] <- tied
+    tied_at <- c(tied_at, idx[s[1L], 1L])
   }
-  list(rows = out_rows, ids = out_ids)
+  if (!length(tied_of)) return(none)
+  pick <- if (identical(tie_break, "first")) vapply(tied_of, `[`, integer(1), 1L) else {
+    # The keys of each polygon in a tie are measured once, and the rule is
+    # applied to all the features together: measured again for each feature
+    # they cost 10 ms a tie, 71 s for 4,000 features.
+    all_t <- unlist(tied_of)
+    grp   <- rep(seq_along(tied_of), lengths(tied_of))
+    up    <- sort(unique(all_t))
+    ga <- signif(suppressWarnings(as.numeric(sf::st_area(gp[up]))), 9L)
+    ga[!is.finite(ga)] <- Inf
+    ctr <- vapply(gp[up], function(g) {
+      bb <- sf::st_bbox(g)
+      c((bb[["xmin"]] + bb[["xmax"]]) / 2, (bb[["ymin"]] + bb[["ymax"]]) / 2)
+    }, numeric(2))
+    vm  <- .vertex_means(gp[up])
+    key <- cbind(ga, ctr[2, ], ctr[1, ], vm[, 2L], vm[, 1L])
+    won <- .tie_rule_rows(key[match(all_t, up), , drop = FALSE], grp, tol)
+    one <- tabulate(grp[won], length(tied_of)) == 1L
+    ifelse(one, all_t[won][match(seq_along(tied_of), grp[won])], NA_integer_)
+  }
+  list(rows = rows[multi[tied_at]], ids = p_sel[[join_id]][pick])
 }
 
 
@@ -2052,10 +2060,13 @@ assign_features_to_polygons <- function(
 #' \eqn{\mathrm{tr}(AR) = n - \mathrm{deff}}, so the same \eqn{R} gives the
 #' design effect and the df with no extra pass.
 #'
-#' Returning the ratio instead of the df lets a subsampled cell
-#' (\code{n > max_n}) scale it back to its own \eqn{n - 1}: the subsample's
-#' pairwise-distance distribution is the cell's, so the ratio transfers where
-#' the raw df would not.
+#' In a cell with \code{n > max_n} rows \eqn{R} is that of a subsample.  Its
+#' mean correlation is the cell's, but its ratio is not: under correlation
+#' that decays with distance the df levels off as rows are added to a cell,
+#' so the ratio falls with \eqn{n} (17.9 df exactly for 1,500 rows, where the
+#' ratio of 500 gave 52.7).  The traces are sums over pairs, triples and
+#' quadruples of rows, so their means over distinct rows of the subsample
+#' estimate the cell's (\code{.df_ratio_at()}).
 #'
 #' Rows with a coordinate that is not finite or lies beyond
 #' \code{.POOL_XY_MAX} (an empty point among them) have no location to
@@ -2075,7 +2086,8 @@ assign_features_to_polygons <- function(
       abs(xy[, 1]) <= .POOL_XY_MAX & abs(xy[, 2]) <= .POOL_XY_MAX
     if (!all(located)) xy <- xy[located, , drop = FALSE]
   }
-  n_i <- nrow(xy)
+  n_i   <- nrow(xy)
+  n_all <- n_i
   if (is.null(cor_fn) || is.null(n_i) || n_i <= 1L)
     return(c(rbar = 0, df_ratio = 1))
   if (n_i > max_n) {
@@ -2109,7 +2121,46 @@ assign_features_to_polygons <- function(
   tr_ar  <- n_used - sum(R) / n_used
   tr_ar2 <- sum(R * R) - 2 * n_used * sum(cm^2) + sum(cm)^2
   df_r   <- if (tr_ar2 > 0) (tr_ar^2 / tr_ar2) / (n_used - 1) else 0
+  if (isTRUE(n_all > n_used) && n_used >= 4L) {
+    at_n <- .df_ratio_at(R, n_all)
+    if (is.finite(at_n)) df_r <- at_n
+  }
   c(rbar = min(max(r_bar, 0), 1), df_ratio = min(max(df_r, 0), 1))
+}
+
+
+#' The df ratio of a cell of n rows, from the correlations of a subsample
+#'
+#' With \eqn{r}, \eqn{q}, \eqn{t} and \eqn{u} the means over distinct rows of
+#' \eqn{R_{ij}}, \eqn{R_{ij}^2}, \eqn{R_{ij} R_{ik}} and
+#' \eqn{R_{ij} R_{kl}}, the sums in \eqn{\mathrm{tr}(ARAR)} at \eqn{n} rows
+#' are counts of such tuples times those means.  At the subsample's own size
+#' the result is its exact ratio.
+#'
+#' @param R Correlation matrix of the subsample, 1 on the diagonal; at least
+#'   4 rows.
+#' @param n Rows in the cell.
+#' @return \eqn{[\mathrm{tr}(AR)]^2 / \mathrm{tr}(ARAR) / (n - 1)}, or
+#'   \code{NA} where the estimate of a trace is not positive.
+#' @keywords internal
+#' @noRd
+.df_ratio_at <- function(R, n) {
+  m  <- as.numeric(nrow(R)); n <- as.numeric(n)
+  diag(R) <- 0
+  s1 <- sum(R); s2 <- sum(R * R); sr <- sum(rowSums(R)^2)
+  m2 <- m * (m - 1); m3 <- m2 * (m - 2); m4 <- m3 * (m - 3)
+  r  <- s1 / m2
+  q  <- s2 / m2
+  tt <- (sr - s2) / m3
+  u  <- (s1^2 - 4 * sr + 2 * s2) / m4
+  n2 <- n * (n - 1); n3 <- n2 * (n - 2); n4 <- n3 * (n - 3)
+  sq   <- n + n2 * q                                        # sum(R^2)
+  rows <- n + 2 * n2 * r + n3 * tt + n2 * q                 # sum(rowSums^2)
+  tot  <- n^2 + 2 * n * n2 * r + n4 * u + 4 * n3 * tt + 2 * n2 * q  # sum(R)^2
+  tr1  <- n - (1 + (n - 1) * r)
+  tr2  <- sq - 2 * rows / n + tot / n^2
+  if (!is.finite(tr1) || !is.finite(tr2) || tr1 <= 0 || tr2 <= 0) return(NA_real_)
+  tr1^2 / tr2 / (n - 1)
 }
 
 
@@ -4537,7 +4588,9 @@ summarize_by_cell <- function(assigned_points_sf,
         rule_attr   <- attr(out, "count_rule")
         pre_join_id <- as.character(out[[id_col]])
 
-        out <- dplyr::left_join(cells_slim, out, by = id_col)
+        # The summary row without an ID holds the features in no cell; a cell
+        # whose own ID is missing is not theirs.
+        out <- dplyr::left_join(cells_slim, out, by = id_col, na_matches = "never")
         if (!is.null(icc_attr)) attr(out, "icc") <- icc_attr
         # The record of the count, with the result of its checks.  It is the
         # one read above, not whatever the cells' own attribute holds.
