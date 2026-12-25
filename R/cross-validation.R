@@ -8515,6 +8515,10 @@ make_folds <- function(points_sf, k,
               stats::cutree(tree, k = q)[groups]
             # More clusters than groups: k-means at that count.
             else .knndm_kmeans(z, z_u, q, use_fnn, rnd = rnd)
+      # Clusters of one size are packed in the order of their numbers, which
+      # sorted points give from west to east: numbered at random, neighbours
+      # share a fold as often as any other two.
+      cl <- sample.int(max(cl))[cl]
       cl[by_xy] <- cl
       sizes <- tabulate(cl)
       if (length(sizes) < k) {

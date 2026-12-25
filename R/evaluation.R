@@ -2510,7 +2510,11 @@ compare_models_cv <- function(
   # A prediction is a row in a fold: folds may hold a row out more than once
   # (repeated k-fold), and a model that lost it in one of them still has the
   # row's ID.
-  pred_key <- function(pr) paste(pr$fold, pr$`..row_id`)
+  repeated <- any(vapply(cv_results, function(r)
+    is.data.frame(r$predictions) && anyDuplicated(r$predictions$`..row_id`) > 0L,
+    logical(1)))
+  pred_key <- function(pr)
+    if (repeated) paste(pr$fold, pr$`..row_id`) else pr$`..row_id`
   ids <- lapply(cv_results, function(r) {
     pr <- r$predictions
     if (!is.data.frame(pr) || !nrow(pr)) return(NULL)
