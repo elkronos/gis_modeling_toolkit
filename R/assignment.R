@@ -1741,7 +1741,9 @@ assign_features_to_polygons <- function(
 #' \code{"cor_xy"}: a function of a coordinate matrix returning the full
 #' correlation matrix, with each component's separations rotated and its
 #' minor axis stretched by \code{1 / anis1} as gstat does.  Callers that hold
-#' coordinates use that.  The 3-D terms (\code{ang2}, \code{ang3},
+#' coordinates use that.  A second attribute, \code{"cor_sep"}, is the same
+#' correlation as a function of separations \code{(dx, dy)}, vectors of one
+#' length, for callers that average it over pairs.  The 3-D terms (\code{ang2}, \code{ang3},
 #' \code{anis2}) do not act on 2-D coordinates and are ignored.
 #'
 #' There is deliberately no special case at \code{h = 0}.  The nugget captures
@@ -1798,21 +1800,38 @@ assign_features_to_polygons <- function(
   ang[!is.finite(ang)] <- 0
   anis[!is.finite(anis) | anis <= 0 | anis > 1] <- 1
   if (any(anis < 1)) {
+    # gstat: ang1 is the major axis's direction, clockwise from north;
+    # the separation along the minor axis is stretched by 1 / anis1.
+    turn <- function(i, x, y) {
+      th <- ang[i] * pi / 180
+      cbind(x * sin(th) + y * cos(th), (x * cos(th) - y * sin(th)) / anis[i])
+    }
     attr(fn, "cor_xy") <- function(xy) {
       num <- 0
       for (i in seq_along(c_i)) {
-        # gstat: ang1 is the major axis's direction, clockwise from north;
-        # the separation along the minor axis is stretched by 1 / anis1.
-        th <- ang[i] * pi / 180
-        u  <- xy[, 1] * sin(th) + xy[, 2] * cos(th)
-        v  <- (xy[, 1] * cos(th) - xy[, 2] * sin(th)) / anis[i]
-        d  <- as.matrix(stats::dist(cbind(u, v)))
+        d  <- as.matrix(stats::dist(turn(i, xy[, 1], xy[, 2])))
         num <- num + c_i[i] * f_i[[i]](d, a_i[i])
+      }
+      pmin(pmax(num / total, 0), 1)
+    }
+    attr(fn, "cor_sep") <- function(dx, dy) {
+      num <- 0
+      for (i in seq_along(c_i)) {
+        p   <- turn(i, dx, dy)
+        num <- num + c_i[i] * f_i[[i]](sqrt(p[, 1]^2 + p[, 2]^2), a_i[i])
       }
       pmin(pmax(num / total, 0), 1)
     }
   }
   fn
+}
+
+# Separations of the pairs of rows of a coordinate matrix, each pair once, in
+# one orientation: a correlation is the same in both.
+.pair_separations <- function(xy) {
+  k <- which(lower.tri(diag(nrow(xy))), arr.ind = TRUE)
+  list(dx = xy[k[, 1L], 1L] - xy[k[, 2L], 1L],
+       dy = xy[k[, 1L], 2L] - xy[k[, 2L], 2L])
 }
 
 # Correlation shape f(h; a) of each supported gstat family, so that the

@@ -1403,7 +1403,9 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
 #' diagonal only, as gstat block-kriges it.  The plain mean is one unbiased
 #' linear combination of the data in the cell's kriging neighbourhood, and
 #' ordinary kriging is the best of them, so the block-kriging variance of a
-#' cell never exceeds this.  Both come from the same 500 points.
+#' cell never exceeds this.  Both come from the same 500 points.  An
+#' anisotropic model is evaluated at each pair's separation, direction
+#' included, as gstat evaluates it for the kriging.
 #'
 #' @param cells The cells (none of them a sliver).
 #' @param vm The variogram model frame.
@@ -1431,15 +1433,25 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
     return(list(prior = prior, plain = plain))
   }
   covf <- function(d) gstat::variogramLine(sv, dist_vector = d, covariance = TRUE)$gamma
-  # sum_ij wa_i wb_j C(|A_i - B_j|), a block of rows at a time so a cell of
+  # variogramLine() reads a distance along one direction, east-west unless
+  # told otherwise.  With vgm(0.9, "Exp", 300, 0.1, anis = c(0, 0.2)) every
+  # pair was read at the east-west range of 60, while gstat kriged with the
+  # model's own geometry: plain_var was then not on one footing with kr_var,
+  # and kr_gain fell below 0.  `sv` has no nugget, so its correlation times
+  # its sill is the covariance.
+  cor_sep <- attr(.vgm_correlation_fn(sv), "cor_sep", exact = TRUE)
+  aniso   <- is.function(cor_sep)
+  # sum_ij wa_i wb_j C(A_i - B_j), a block of rows at a time so a cell of
   # thousands of locations does not hold all its pairs at once.
   wsum <- function(A, wa, B, wb) {
     step <- max(1L, as.integer(2e6 %/% nrow(B)))
     tot <- 0
     for (s in seq(1L, nrow(A), by = step)) {
       i <- s:min(nrow(A), s + step - 1L)
-      d <- sqrt(outer(A[i, 1L], B[, 1L], "-")^2 + outer(A[i, 2L], B[, 2L], "-")^2)
-      cv <- matrix(covf(as.numeric(d)), nrow = length(i))
+      dx <- outer(A[i, 1L], B[, 1L], "-")
+      dy <- outer(A[i, 2L], B[, 2L], "-")
+      cv <- matrix(if (aniso) c0 * cor_sep(as.numeric(dx), as.numeric(dy))
+                   else covf(as.numeric(sqrt(dx^2 + dy^2))), nrow = length(i))
       tot <- tot + sum(wa[i] * as.numeric(cv %*% wb))
     }
     tot
@@ -1450,8 +1462,11 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
                                       offset = c(0.5, 0.5)))
     m <- nrow(g)
     prior[i] <- if (m < 2L) c0 else {
-      # Each pair once from dist(), both orders, plus the m zero-distance pairs.
-      cv <- covf(as.numeric(stats::dist(g)))
+      # Each pair once, both orders, plus the m zero-distance pairs.
+      cv <- if (aniso) {
+        p <- .pair_separations(g)
+        c0 * cor_sep(p$dx, p$dy)
+      } else covf(as.numeric(stats::dist(g)))
       (2 * sum(cv) + m * c0) / m^2
     }
     if (has_own[i] && m >= 1L) {
