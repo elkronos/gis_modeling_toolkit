@@ -131,6 +131,8 @@ numeric response and stop with an error on a logical, factor or character one;
 `cv_rf()` reports that error as the reason every fold failed.
 `summarize_by_cell()` warns and leaves such a column out.
 `resolution_profile()` takes a numeric or logical response.
+`fit_gam_model()` takes a count, a 0/1 or logical response, a proportion or a
+skewed positive one, under the `family` you name.
 `fit_bayesian_spatial_model()` takes a logical or 0/1 response under a family
 such as `brms::bernoulli()`, and a factor or character one under
 `brms::categorical()` or an ordinal family.

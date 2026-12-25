@@ -370,18 +370,19 @@ overstates dissimilarity along directions the model barely uses; see
 
 \section{Models whose predictions depend on location}{
 
-For three kinds of model the prediction is a function of where the point
+For four kinds of model the prediction is a function of where the point
 is, not only of its covariates, so the index has to measure location too.
 Without that a prediction point far outside the training extent but with
 ordinary covariate values reads as \emph{inside} the area of
 applicability, which is exactly the extrapolation this index exists to
 catch.  \code{coords = "auto"} (the default) measures location for all
-three; \code{coords = "no"} turns it off, with a logged caution;
+four; \code{coords = "no"} turns it off, with a logged caution;
 \code{coords = "yes"} measures it for any model, or for none.
 
 A GWR (\code{gwr_fit}) has coefficients that vary over the map, a
 Bayesian GP fit (\code{bayesian_fit}) has a Gaussian-process term in the
-coordinates, and a forest fitted with \code{include_coords = TRUE} splits
+coordinates, a spatial GAM (\code{gam_fit}) has a smooth surface over
+them, and a forest fitted with \code{include_coords = TRUE} splits
 on the coordinates.  For these, and under \code{coords = "yes"}, location
 gets an index of its own, built like the predictor index but in the
 coordinates:

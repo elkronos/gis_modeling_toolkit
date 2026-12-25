@@ -226,8 +226,8 @@ has more than 5,000 cells holding a scored row while \pkg{FNN} cannot
 be loaded or \pkg{Matrix} is not installed, so \code{moran_i} and \code{moran_z}
 are \code{NA} there. Install \pkg{Matrix}, or reinstall \pkg{FNN}. Fields:
 \code{limit}, \code{levels} and \code{missing}.
-\item \code{spatialkit_new_levels}. Raised by \code{\link[=predict.bayesian_fit]{predict.bayesian_fit()}}. Rows carry
-a level of a categorical predictor that the model was not fitted with,
+\item \code{spatialkit_new_levels}. Raised by \code{\link[=predict.bayesian_fit]{predict.bayesian_fit()}} and
+\code{\link[=predict.gam_fit]{predict.gam_fit()}}. Rows carry a level of a categorical predictor that the model was not fitted with,
 so their predictions are \code{NA}. The warning names the predictor, the
 levels and the number of rows.
 \item \code{spatialkit_nndm_out_of_reach}. Raised by \code{\link[=make_folds]{make_folds()}} with \code{method = "nndm"} or \code{"knndm"}. The prediction points sit nearer to the data than
@@ -282,6 +282,9 @@ two cells meet \code{min_cell_n}, or the points sit on one location.
 \code{attr(x, "bounds")} gives the floor, the ceiling and \code{ceiling_from}.
 Fields: \code{reason}, \code{n} and \code{min_cell_n}, and \code{obs_per_cell} for a ladder
 of sizes.
+\item \code{spatialkit_outcomes_incomplete}. Raised by \code{\link[=model_outcomes]{model_outcomes()}}. Some
+outcomes failed, or were scored on fewer folds than asked for. Read
+\code{status} and \code{error} in the result's \code{table}. Fields: \code{labels}.
 \item \code{spatialkit_partition_unused}. Raised by \code{\link[=get_voronoi_seeds]{get_voronoi_seeds()}} and
 \code{\link[=voronoi_seeds_kmeans]{voronoi_seeds_kmeans()}}. Given a profile or a selection, the call also
 named a \code{partition}, \code{init} or density setting other than the

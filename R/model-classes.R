@@ -454,6 +454,8 @@ new_spatial_fit <- function(subclass, engine, formula, response_var,
 #'     \code{\link{fit_rf_model}()}).  When a predictor is an unordered
 #'     factor or a character column, a line says how ranger was told to split
 #'     it;
+#'   \item a spatial GAM (\code{gam_fit}): the family and link, the degrees
+#'     of freedom the surface uses and the deviance explained;
 #'   \item a GWR (\code{gwr_fit}): the bandwidth (a count of neighbours, or a
 #'     distance with the CRS's unit), the kernel, the AICc, the effective
 #'     number of parameters and, when any local window is of deficient rank,
@@ -1284,17 +1286,19 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
 #' names the predictor, the levels and the number of rows.  The result does
 #' not depend on which other rows share the call.
 #'
-#' @param object A fitted \code{rf_fit}, \code{gwr_fit} or
+#' @param object A fitted \code{rf_fit}, \code{gwr_fit}, \code{gam_fit} or
 #'   \code{bayesian_fit}.
 #' @param newdata An sf object carrying the predictors, or \code{NULL} for the
 #'   fitted values.
-#' @param se.fit GWR only.  Logical; also return standard errors.  Default
-#'   \code{FALSE}.
+#' @param se.fit GWR and spatial GAM only.  Logical; also return standard
+#'   errors.  Default \code{FALSE}.
 #' @param summary Bayesian GP only.  \code{"mean"} (default) or
 #'   \code{"median"} over the posterior draws.
-#' @param type Bayesian GP only.  \code{"epred"} (default) for the expected
+#' @param type For a Bayesian GP, \code{"epred"} (default) for the expected
 #'   value, without observation noise, or \code{"predict"} for posterior
-#'   predictive draws, with it.
+#'   predictive draws, with it.  For a spatial GAM, \code{"response"}
+#'   (default) for the expected response or \code{"link"} for the linear
+#'   predictor.
 #' @param draws Bayesian GP only.  \code{TRUE} returns the full matrix of
 #'   posterior draws instead of a summary.  Default \code{FALSE}.
 #' @param ... For a random forest, passed to \pkg{ranger}'s predict method;
@@ -1309,7 +1313,7 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
 #'   calls a script makes (through \code{\link{predict_surface}()}'s
 #'   \code{chunk_size}, say) does not shift later random draws; it does not
 #'   change a regression forest's predictions.  \code{num.threads} defaults
-#'   to \code{getOption("mc.cores", 1L)}.  For a GWR or a Bayesian GP fit,
+#'   to \code{getOption("mc.cores", 1L)}.  For the other fits,
 #'   not used: any argument here is an error, so a misspelt \code{newdata}
 #'   cannot slip through.
 #' @return For a random forest, a numeric vector aligned to
@@ -1339,6 +1343,14 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
 #'   degrees of freedom).  The standard errors treat the bandwidth as known
 #'   and the local model as true at each location; they do not measure the
 #'   bias of a local fit and are \code{NA} where the prediction is.
+#'
+#'   For a spatial GAM, a numeric vector aligned to \code{nrow(newdata)}, or
+#'   with \code{se.fit = TRUE} a list of two such vectors, \code{fit} and
+#'   \code{se.fit} (the standard error of the fitted value, which takes the
+#'   smoothness as known).  Rows that are incomplete, or carry a factor level
+#'   the model was not fitted with, are \code{NA}.  For an interval on a
+#'   count or a probability, build it with \code{type = "link"} and
+#'   transform its ends.
 #'
 #'   For a Bayesian GP fit, a numeric vector of length \code{nrow(newdata)},
 #'   or an \code{n_draws} by \code{nrow(newdata)} matrix with
@@ -2198,7 +2210,8 @@ predict.bayesian_fit <- function(object, newdata = NULL,
 #'     locations, the column means of \code{brms::posterior_epred()}, in the
 #'     units of the response (see "The response's centre and scale" in
 #'     \code{\link{fit_bayesian_spatial_model}()}).  These are in-sample
-#'     values.
+#'     values;
+#'   \item a spatial GAM returns the expected response, in-sample.
 #' }
 #'
 #' @section The Bayesian GP cache:
@@ -2222,7 +2235,7 @@ predict.bayesian_fit <- function(object, newdata = NULL,
 #' sampling run, so a fit saved with \code{saveRDS()} after \code{fitted()}
 #' is no larger for it.
 #'
-#' @param object A fitted \code{rf_fit}, \code{gwr_fit} or
+#' @param object A fitted \code{rf_fit}, \code{gwr_fit}, \code{gam_fit} or
 #'   \code{bayesian_fit}.
 #' @param ... Not used.
 #' @return A numeric vector of length \code{object$n}.  For a GWR, \code{NA}
@@ -2461,12 +2474,14 @@ clear_fitted_cache <- function(object) {
 #'     so the residuals keep digits that rounding at the response's size
 #'     would lose (see "The local solve" in \code{?fit_gwr_model});
 #'   \item for a Bayesian GP they are in-sample, from the cached posterior
-#'     expectation (\link{spatial_fit-fitted}).
+#'     expectation (\link{spatial_fit-fitted});
+#'   \item for a spatial GAM they are in-sample, on the scale of the
+#'     response whatever the link.
 #' }
 #' \code{\link{residual_morans_i}()} tests them for spatial structure the
 #' model did not capture.
 #'
-#' @param object A fitted \code{rf_fit}, \code{gwr_fit} or
+#' @param object A fitted \code{rf_fit}, \code{gwr_fit}, \code{gam_fit} or
 #'   \code{bayesian_fit}.
 #' @param ... Not used.
 #' @return A numeric vector of length \code{object$n}.
@@ -2519,11 +2534,12 @@ residuals.bayesian_fit <- function(object, ...) {
 #'
 #' \code{coef()} on a GWR returns the local coefficients, one row per
 #' observation and one column per term.  On a Bayesian GP fit it returns the
-#' posterior summary of the global regression terms.  A random forest has no
+#' posterior summary of the global regression terms, and on a spatial GAM
+#' the table of its linear terms.  A random forest has no
 #' coefficients, so \code{coef()} on an \code{rf_fit} always stops with an
 #' error rather than returning \code{NULL}; a forest's variable importance is
 #' in \code{fit$info$importance} (see \code{\link{fit_rf_model}()}).  None of
-#' the three returns \code{NULL} (see "The coef() contract" in
+#' them returns \code{NULL} (see "The coef() contract" in
 #' \code{\link{new_spatial_fit}()}).
 #'
 #' The GWR table shows where, and by how much, a predictor's relationship
@@ -2592,8 +2608,8 @@ residuals.bayesian_fit <- function(object, ...) {
 #' \code{brms::as_draws_df(object$engine)} for those, or refit without
 #' standardising.
 #'
-#' @param object A fitted \code{gwr_fit}, \code{bayesian_fit} or
-#'   \code{rf_fit}.
+#' @param object A fitted \code{gwr_fit}, \code{bayesian_fit},
+#'   \code{gam_fit} or \code{rf_fit}.
 #' @param se GWR only.  Logical; also return the standard errors and t
 #'   values.  Default \code{FALSE}.
 #' @param ... Not used.
@@ -2613,6 +2629,12 @@ residuals.bayesian_fit <- function(object, ...) {
 #'   \code{brms::fixef()} on \code{object$engine} answers on the scale brms
 #'   was given.  A missing \pkg{brms} or a failing \code{fixef()} call is an
 #'   error.
+#'
+#'   For a spatial GAM, a matrix with one row per linear term (estimate,
+#'   standard error, test statistic and p-value) on the scale of the link:
+#'   under a log link, \code{exp()} of a slope is a ratio.  The predictors in
+#'   \code{smooth_vars} and the surface have no single coefficient; see
+#'   \code{plot(fit$engine)}.
 #'
 #'   For a random forest, nothing: the call is an error.
 #' @family fit methods

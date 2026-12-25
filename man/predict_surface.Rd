@@ -63,7 +63,9 @@ where the backend supports it.  Default FALSE.  For a \code{bayesian_fit} this i
 the SD of the posterior draws \code{predict()} returns, and those are of
 the expected value by default (\code{type = "epred"}): the uncertainty
 of the mean surface, not of a new observation, which also carries the
-observation noise.  For the predictive SD, the one that goes with
+observation noise.  A \code{gwr_fit} and a \code{gam_fit} likewise give
+the standard error of the fitted value.  For the Bayesian predictive
+SD, the one that goes with
 prediction intervals and \code{cv_bayes()}'s calibration, pass
 \code{type = "predict"} as well.}
 

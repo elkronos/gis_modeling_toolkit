@@ -21,7 +21,8 @@ compare_models_cv(
   quiet = FALSE,
   block_size = NULL,
   auto_range = FALSE,
-  metrics = NULL
+  metrics = NULL,
+  gam_args = list()
 )
 }
 \arguments{
@@ -34,7 +35,7 @@ that is not a point is reduced to one, and the layer is read in x and y
 \item{predictor_vars}{Predictor column names.}
 
 \item{models}{Character vector: any subset of \code{c("GWR", "Bayesian",
-"RF")}, in any order.  Each is cross-validated on the same \code{folds}.
+"RF", "GAM")}, in any order.  Each is cross-validated on the same \code{folds}.
 Names outside that set raise a warning and are dropped; if nothing
 recognised remains, this is an error.  A recognised model whose backend
 package is not installed is dropped with a message, so the call still
@@ -130,6 +131,9 @@ predictions, whose names become columns of \code{by_fold} and
 \code{\link{cv_spatial}()} for the contract.  Because the backends
 are scored on the same folds and, in \code{overall}, on the same rows
 (see Value), the columns are comparable across rows of \code{overall}.}
+
+\item{gam_args}{Extra arguments for \code{\link{cv_gam}()}, such as
+\code{list(family = "poisson")}.}
 }
 \value{
 A list with these elements:
@@ -147,9 +151,9 @@ and "Which metrics survive a non-Gaussian response" in
 \code{\link{model_metrics}()}).}
 \item{\code{by_fold}}{The \code{fold_metrics} of every model that
 ran, stacked, with a \code{model} column.}
-\item{\code{gwr_cv}, \code{bayes_cv}, \code{rf_cv}}{The full
-\code{\link{cv_gwr}()}, \code{\link{cv_bayes}()} and
-\code{\link{cv_rf}()} result of each model that ran.}
+\item{\code{gwr_cv}, \code{bayes_cv}, \code{rf_cv}, \code{gam_cv}}{The
+full \code{\link{cv_gwr}()}, \code{\link{cv_bayes}()},
+\code{\link{cv_rf}()} and \code{\link{cv_gam}()} result of each model that ran.}
 }
 }
 \description{
@@ -169,7 +173,7 @@ models that ran, \code{overall} therefore also carries the columns of
 the posterior predictive interval at each level, averaged across folds
 weighted by each fold's \code{n_pred}) and \code{mean_CRPS} (the
 continuous ranked probability score, lower is better).  They are \code{NA}
-on the GWR and RF rows, which produce point predictions and no draws, and
+on the GWR, RF and GAM rows, which produce point predictions and no draws, and
 absent when no Bayesian GP ran.  Read coverage against its nominal
 level: 0.95 at \code{coverage_95} is calibrated, well below it is
 overconfident, well above it is wider than it needs to be.
@@ -238,9 +242,11 @@ intervals.
 
 Other cross-validation:
 \code{\link[=cv_bayes]{cv_bayes()}},
+\code{\link[=cv_gam]{cv_gam()}},
 \code{\link[=cv_gwr]{cv_gwr()}},
 \code{\link[=cv_rf]{cv_rf()}},
 \code{\link[=cv_spatial]{cv_spatial()}},
+\code{\link[=model_outcomes]{model_outcomes()}},
 \code{\link[=plot_calibration]{plot_calibration()}},
 \code{\link[=plot_cv_metrics]{plot_cv_metrics()}}
 }

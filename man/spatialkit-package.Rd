@@ -6,7 +6,7 @@
 \alias{spatialkit-package}
 \title{spatialkit: Spatial Tessellation, Modelling, and Cross-Validation Toolkit}
 \description{
-Constructs analysis regions from the distribution of the data itself, as an alternative to aggregating onto administrative boundaries that were drawn for unrelated purposes. Seeds and builds Voronoi, Delaunay, hexagonal and square tessellations with reproducible identifiers. Chooses a cell count, by default from a target number of observations per cell, or by scoring a ladder of counts against the spatial structure of the observations. Assigns features to cells and reports for each cell a count, a mean with its standard error and a pooled value pulled toward the mean of the observations in the 8 nearest cells. A design effect can correct the standard errors for autocorrelation within the cells. Projects lon/lat input to a projected coordinate reference system chosen for the extent of the data. Fits geographically weighted regression (its kernels, diagnostics and forward selection follow 'GWmodel'; Lu et al. (2014) \doi{10.1080/10095020.2014.917453}), Bayesian Gaussian process regression (via 'brms', using the Hilbert space approximation of Riutort-Mayol et al. (2023) \doi{10.1007/s11222-022-10167-2}) and random forests (via 'ranger', with the permutation importance of Strobl et al. (2007) \doi{10.1186/1471-2105-8-25}), each behind one S3 class with consistent predict, fitted, residuals and plot methods. Provides spatial cross-validation with random, block, buffered, leave-location-out and nearest-neighbour distance-matched folds (Milà et al. (2022) \doi{10.1111/2041-210X.13851}; Linnenbrink et al. (2024) \doi{10.5194/gmd-17-5897-2024}), forward variable selection, model comparison, prediction onto a regular surface, and the area of applicability of Meyer and Pebesma (2021) \doi{10.1111/2041-210X.13650} to flag where a fitted model extrapolates beyond its training data.
+Constructs analysis regions from the distribution of the data itself, as an alternative to aggregating onto administrative boundaries that were drawn for unrelated purposes. Seeds and builds Voronoi, Delaunay, hexagonal and square tessellations with reproducible identifiers. Chooses a cell count, by default from a target number of observations per cell, or by scoring a ladder of counts against the spatial structure of the observations. Assigns features to cells and reports for each cell a count, a mean with its standard error and a pooled value pulled toward the mean of the observations in the 8 nearest cells. A design effect can correct the standard errors for autocorrelation within the cells. Projects lon/lat input to a projected coordinate reference system chosen for the extent of the data. Fits geographically weighted regression (its kernels, diagnostics and forward selection follow 'GWmodel'; Lu et al. (2014) \doi{10.1080/10095020.2014.917453}), Bayesian Gaussian process regression (via 'brms', using the Hilbert space approximation of Riutort-Mayol et al. (2023) \doi{10.1007/s11222-022-10167-2}), spatial generalised additive models for continuous, count, binary and other responses (via 'mgcv'; Wood (2011) \doi{10.1111/j.1467-9868.2010.00749.x}) and random forests (via 'ranger', with the permutation importance of Strobl et al. (2007) \doi{10.1186/1471-2105-8-25}), each behind one S3 class with consistent predict, fitted, residuals and plot methods, and models many outcomes in one call. Provides spatial cross-validation with random, block, buffered, leave-location-out and nearest-neighbour distance-matched folds (Milà et al. (2022) \doi{10.1111/2041-210X.13851}; Linnenbrink et al. (2024) \doi{10.5194/gmd-17-5897-2024}), forward variable selection, model comparison, prediction onto a regular surface, and the area of applicability of Meyer and Pebesma (2021) \doi{10.1111/2041-210X.13650} to flag where a fitted model extrapolates beyond its training data.
 }
 \section{Where to start}{
 
@@ -92,19 +92,23 @@ scores a range of block sizes.
 Article: \code{vignette("spatial-cross-validation")}.
 \item \strong{Fit a model.} \code{\link{fit_rf_model}()} (random
 forest), \code{\link{fit_gwr_model}()} (GWR, coefficients that vary
-across the map) and \code{\link{fit_bayesian_spatial_model}()}
-(Bayesian GP) return a \code{spatial_fit} with \code{predict()},
+across the map), \code{\link{fit_gam_model}()} (spatial GAM, for
+counts, 0/1 and other response types) and
+\code{\link{fit_bayesian_spatial_model}()} (Bayesian GP) return a \code{spatial_fit} with \code{predict()},
 \code{fitted()}, \code{residuals()}, \code{summary()} and
-\code{plot()} methods, and \code{coef()} for GWR and the Bayesian GP.
+\code{plot()} methods, and \code{coef()} for all but
+the forest.
 \code{\link{new_spatial_fit}()} builds a backend of your own.
 \code{\link{model_metrics}()}, \code{\link{evaluate_insample}()},
 \code{\link{compare_models}()} and \code{\link{residual_morans_i}()}
 check a fit in sample.  Article: \code{vignette("models")}.
 \item \strong{Cross-validate and compare.} \code{\link{cv_rf}()},
-\code{\link{cv_gwr}()}, \code{\link{cv_bayes}()} and
+\code{\link{cv_gwr}()}, \code{\link{cv_gam}()},
+\code{\link{cv_bayes}()} and
 \code{\link{cv_spatial}()}, which takes any learner, score a model on
 held-out blocks; \code{\link{compare_models_cv}()} scores several
-backends on one set of folds.  Articles:
+backends on one set of folds, and \code{\link{model_outcomes}()}
+models many outcomes on one set of folds.  Articles:
 \code{vignette("spatial-cross-validation")} and
 \code{vignette("models")}.
 \item \strong{Choose predictors.}

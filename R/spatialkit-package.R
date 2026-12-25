@@ -79,19 +79,23 @@
 #'     Article: \code{vignette("spatial-cross-validation")}.
 #'   \item \strong{Fit a model.} \code{\link{fit_rf_model}()} (random
 #'     forest), \code{\link{fit_gwr_model}()} (GWR, coefficients that vary
-#'     across the map) and \code{\link{fit_bayesian_spatial_model}()}
-#'     (Bayesian GP) return a \code{spatial_fit} with \code{predict()},
+#'     across the map), \code{\link{fit_gam_model}()} (spatial GAM, for
+#'     counts, 0/1 and other response types) and
+#'     \code{\link{fit_bayesian_spatial_model}()} (Bayesian GP) return a \code{spatial_fit} with \code{predict()},
 #'     \code{fitted()}, \code{residuals()}, \code{summary()} and
-#'     \code{plot()} methods, and \code{coef()} for GWR and the Bayesian GP.
+#'     \code{plot()} methods, and \code{coef()} for all but
+#'     the forest.
 #'     \code{\link{new_spatial_fit}()} builds a backend of your own.
 #'     \code{\link{model_metrics}()}, \code{\link{evaluate_insample}()},
 #'     \code{\link{compare_models}()} and \code{\link{residual_morans_i}()}
 #'     check a fit in sample.  Article: \code{vignette("models")}.
 #'   \item \strong{Cross-validate and compare.} \code{\link{cv_rf}()},
-#'     \code{\link{cv_gwr}()}, \code{\link{cv_bayes}()} and
+#'     \code{\link{cv_gwr}()}, \code{\link{cv_gam}()},
+#'     \code{\link{cv_bayes}()} and
 #'     \code{\link{cv_spatial}()}, which takes any learner, score a model on
 #'     held-out blocks; \code{\link{compare_models_cv}()} scores several
-#'     backends on one set of folds.  Articles:
+#'     backends on one set of folds, and \code{\link{model_outcomes}()}
+#'     models many outcomes on one set of folds.  Articles:
 #'     \code{vignette("spatial-cross-validation")} and
 #'     \code{vignette("models")}.
 #'   \item \strong{Choose predictors.}
