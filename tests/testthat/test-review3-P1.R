@@ -93,3 +93,22 @@ test_that("fold row IDs missing from the data are counted one by one", {
   r <- suppressWarnings(spatialkit:::.remap_folds(f, 1:4))
   expect_identical(attr(r, "n_unknown_ids"), 3L)
 })
+
+test_that("16-digit fold labels reach area_of_applicability() and kriging_adequacy()", {
+  set.seed(1)
+  n <- 198L
+  p <- sf::st_as_sf(data.frame(x = runif(n, 0, 300), y = runif(n, 0, 300), e = rnorm(n)),
+                    coords = 1:2, crs = 32633)
+  p$z <- p$e + rnorm(n)
+  label <- rep(1:9, 22)
+  if (requireNamespace("ranger", quietly = TRUE)) {
+    fit <- fit_rf_model(p, "z", "e", num_trees = 20)
+    aoa <- function(f) suppressWarnings(area_of_applicability(p, model = fit, folds = f))
+    expect_identical(aoa(p1_ids[label])$params$n_folds, 9L)
+    expect_equal(aoa(p1_ids[label])$threshold, aoa(label)$threshold)
+  }
+  skip_if_not_installed("gstat")
+  s <- assign_features_to_polygons(p, p1_grid(1:9))
+  adequacy <- function(f) as.data.frame(suppressWarnings(kriging_adequacy(s, "z", p1_grid(1:9), folds = f)))
+  expect_equal(adequacy(p1_ids[label]), adequacy(label))
+})

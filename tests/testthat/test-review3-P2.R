@@ -57,3 +57,12 @@ test_that("a check of the blocks that could not run says so", {
     "were not checked against the autocorrelation range.*'kind' is a factor")
   expect_identical(f$folds, make_folds(p, k = 3, method = "block_kfold", seed = 1)$folds)
 })
+
+test_that("a layer of few repeated sites gets no warning from that check", {
+  skip_if_not_installed("gstat")
+  set.seed(1)
+  s <- sf::st_as_sf(data.frame(x = runif(20), y = runif(20)) * 1000,
+                    coords = 1:2, crs = 32633)[rep(1:20, 6), ]
+  s$z <- rnorm(120)
+  expect_no_warning(make_folds(s, 3, method = "block_kfold", response_var = "z", seed = 1))
+})
