@@ -24,7 +24,11 @@ get_voronoi_seeds(
 Rows without a location, rows the repair leaves without a polygon,
 vertices at a latitude beyond 90 and mixed dimensions are handled as
 "Boundaries" in \link{spatialkit-geometry} says; "Sampling inside the
-boundary" gives how points are drawn in it.}
+boundary" gives how points are drawn in it. One in longitude and
+latitude that crosses longitude 180 is sampled on both sides, however
+it is written there (175 to 185, 175 to -175, or cut at 180, with 180
+or -180 at the cut), and the
+seeds have longitudes from -180 to 180.}
 
 \item{method}{How to place the seeds: \code{"kmeans"} (default; cluster
 centres of \code{sample_points}, or of points drawn in \code{boundary}),

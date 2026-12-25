@@ -3144,6 +3144,138 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   list(rows = wide[ok], unwrapped = sf::st_sfc(un[ok]))
 }
 
+#' The frame of longitudes in which a layer across 180 lies in one piece
+#'
+#' s2 writes longitudes from -180 to 180 and reads each edge the short way
+#' round, so the box read from the coordinates of a polygon from 175 to 185
+#' runs from -175 to 175: every longitude but the polygon's.  sf draws points
+#' and lays grids in that box.  A turn about the poles changes no distance,
+#' area or great circle, so such a layer is turned to stand clear of 180
+#' (\code{.turn_lon()}), worked on there, and the result turned back
+#' (\code{.unturn_lon()}).
+#'
+#' 180 and -180 are one meridian, and s2 writes a vertex on it with either
+#' sign (a ring from 180 to 190 as 180 and -170).  So a layer is across 180,
+#' or its written box is not its extent, when a ring, its edges read the
+#' short way, passes 180; when an edge as written is wider than 180 degrees
+#' (175 to -180); when rings reach 180 from both sides (a polygon cut there),
+#' within 0.001 degrees, as Natural Earth cuts at 179.99999; or when its
+#' longitudes as written span more than 360 degrees (-170 beside 200).
+#'
+#' @param g An sfc of polygons in a geographic CRS.
+#' @param off The longitude that is turned to 0.
+#' @param given The layer as it was before its repair.
+#' @return \code{.lon_frame()}: \code{NULL} for a layer that is not across
+#'   180, or that has no width when read so (a box from -180 to 180);
+#'   otherwise a list with \code{off}, the longitude to turn to 0, 180
+#'   wherever longitude 0 is clear of the layer, and \code{NA} where the
+#'   layer leaves no longitude clear (round the globe or a pole); and
+#'   \code{width}, the degrees of longitude it spans.
+#'   \code{.turn_lon()}: the polygons of \code{g}, one per element, so two
+#'   parts cut at 180 are features that share an edge, which s2 joins.
+#'   \code{.globe_box()}: the box of a layer whose \code{off} is \code{NA}:
+#'   all longitudes, and each pole the layer holds.
+#'   \code{.unturn_lon()}: \code{g} with longitudes from -180 to 180.  Only
+#'   a polygon across 180 has vertices on both sides (179.5 to -179.5).
+#' @keywords internal
+#' @noRd
+.lon_frame <- function(g) {
+  rings <- function(s) if (is.matrix(s)) list(s[, 1L])
+                       else if (is.list(s)) unlist(lapply(unclass(s), rings), recursive = FALSE)
+  x <- unlist(lapply(unclass(sf::st_geometry(g)), rings), recursive = FALSE)
+  x <- x[vapply(x, function(v) length(v) > 1L && all(is.finite(v)), logical(1))]
+  if (!length(x)) return(NULL)
+  eps <- 1e-9
+  arc <- vapply(x, function(v) {
+    d <- diff(v)
+    k <- round(d / 360)
+    u <- v[1L] + c(0, cumsum(d - 360 * k))
+    c(min(u), max(u), abs(u[length(u)] - u[1L]) < 1, any(k != 0))
+  }, numeric(4))
+  lo <- arc[1L, ]; hi <- arc[2L, ]
+  passes <- any(ceiling((lo + eps - 180) / 360) * 360 + 180 < hi - eps)
+  at_180 <- function(v) any(abs(v %% 360 - 180) <= 1e-3 + eps)
+  cut    <- at_180(hi) && at_180(lo)
+  long   <- any(arc[4L, ] == 1) || diff(range(unlist(x))) > 360 + eps
+  # A ring that does not come back to its own longitude goes round a pole.
+  round  <- any(arc[3L, ] == 0)
+  if (!passes && !cut && !long && !round) return(NULL)
+  none <- list(off = NA_real_, width = 360)
+  if (round || any(hi - lo >= 360)) return(none)
+  # The longitudes no ring covers, read on the circle from the start of the
+  # first arc.
+  from <- lo %% 360
+  o    <- order(from)
+  from <- from[o]
+  to   <- cummax(from + (hi - lo)[o])
+  # An arc that runs past the start covers the first ones too.
+  to   <- pmax(to, max(to) - 360)
+  gap  <- c(from[-1L], from[1L] + 360) - to
+  k    <- which.max(gap)
+  if (gap[k] <= 1e-6) return(none)
+  width <- 360 - gap[k]
+  if (width <= eps) return(NULL)
+  clear0 <- any(vapply(c(0, 360, 720), function(z)
+    any(z > to + eps & z < c(from[-1L], from[1L] + 360) - eps), logical(1)))
+  list(off = if (clear0) 180 else (to[k] + gap[k] / 2 + 180) %% 360, width = width)
+}
+
+.turn_lon <- function(g, off) {
+  g <- suppressWarnings(sf::st_cast(
+    sf::st_collection_extract(sf::st_geometry(g), "POLYGON", warn = FALSE), "POLYGON"))
+  turn <- function(s) {
+    if (is.list(s)) return(structure(lapply(unclass(s), turn), class = class(s)))
+    d <- s[, 1L] - off
+    s[, 1L] <- d - 360 * floor((d + 180) / 360)
+    s
+  }
+  sf::st_sfc(lapply(unclass(g), turn), crs = sf::st_crs(g))
+}
+
+.globe_box <- function(g, given = g) {
+  bb  <- sf::st_bbox(g)
+  bb[c("xmin", "xmax")] <- c(-180, 180)
+  # s2 leaves out the vertices at a pole the polygons hold.  A band given from
+  # -180 to 180 holds none as written, but s2 reads it as the ground beyond
+  # it, so a pole counts when a ring as given goes round it or reaches it.
+  xy <- function(s) if (is.matrix(s)) list(s[, 1:2, drop = FALSE])
+                    else if (is.list(s)) unlist(lapply(unclass(s), xy), recursive = FALSE)
+  rings <- unlist(lapply(unclass(sf::st_geometry(given)), xy), recursive = FALSE)
+  goes_round <- any(vapply(rings, function(r) {
+    d <- diff(r[, 1L])
+    isTRUE(abs(sum(d - 360 * round(d / 360))) >= 1)
+  }, logical(1)))
+  lat <- unlist(lapply(rings, function(r) r[, 2L]))
+  at <- sf::st_sfc(sf::st_point(c(0, -90)), sf::st_point(c(0, 90)), crs = sf::st_crs(g))
+  pole <- lengths(suppressMessages(sf::st_intersects(at, sf::st_geometry(g)))) > 0L
+  if (pole[1L] && (goes_round || any(lat <= -90 + 1e-9, na.rm = TRUE))) bb[["ymin"]] <- -90
+  if (pole[2L] && (goes_round || any(lat >= 90 - 1e-9, na.rm = TRUE))) bb[["ymax"]] <- 90
+  bb
+}
+
+.unturn_lon <- function(g, off) {
+  back <- function(s) {
+    if (inherits(s, c("MULTIPOLYGON", "GEOMETRYCOLLECTION")))
+      return(structure(lapply(unclass(s), function(p)
+        if (inherits(p, "sfg")) back(p) else unclass(back(sf::st_polygon(p)))),
+        class = class(s)))
+    if (!length(s)) return(s)
+    # On its own side of 180 when it lies wholly there; vertex by vertex
+    # otherwise.
+    lon <- function(m) if (is.matrix(m)) m[, 1L] else m[1L]
+    r <- range(if (is.list(s)) lapply(s, lon) else lon(s)) + off
+    k <- 360 * round(sum(r) / 720)
+    wrap <- function(m) {
+      v <- lon(m) + off - k
+      v <- ifelse(v > 180, v - 360, ifelse(v < -180, v + 360, v))
+      if (is.matrix(m)) m[, 1L] <- v else m[1L] <- v
+      m
+    }
+    if (is.list(s)) structure(lapply(unclass(s), wrap), class = class(s)) else wrap(s)
+  }
+  sf::st_sfc(lapply(unclass(sf::st_geometry(g)), back), crs = sf::st_crs(g))
+}
+
 #' Warn that rows of a layer without a CRS were read as EPSG:4326 across 180
 #'
 #' @param rows The rows of `x` that reading moves.
