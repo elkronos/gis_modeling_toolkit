@@ -532,6 +532,9 @@
 #'     rounding boundary (by 2.6e-9 degrees).  Locations are now compared
 #'     within \code{1e-6} degrees (about 10 cm) after transformation to
 #'     EPSG:4326, or within a relative \code{1e-9} for CRS-less coordinates.
+#'     The CRS of the input is recorded too: PROJ's routes to EPSG:4326 from
+#'     two datums need not agree, so \code{.check_fold_probe()} compares a
+#'     layer in another CRS from that one as well.
 #'   \item \strong{Tolerant of dropped rows.}  Per-row values, so the
 #'     comparison is made over whichever probe rows survived the complete-case
 #'     filter.
@@ -560,7 +563,8 @@
 #'   \code{.check_fold_probe()} to name; by default it gives \code{NULL}.
 #' @return A list with \code{row_id} (the IDs as supplied), numeric \code{x}
 #'   and \code{y}, \code{lonlat} (whether the coordinates are in EPSG:4326,
-#'   i.e. the input carried a CRS), \code{kind}, and \code{points} (whether
+#'   i.e. the input carried a CRS), \code{crs} (the WKT of that CRS, absent
+#'   when there is none), \code{kind}, and \code{points} (whether
 #'   every geometry of \code{x} is a POINT, so that a refusal can say when
 #'   folds built on a pointized copy meet the polygons they came from), or
 #'   \code{NULL} when no probe can be taken.
@@ -613,8 +617,9 @@
     }
     xy <- suppressWarnings(sf::st_coordinates(g))
     if (is.null(xy) || nrow(xy) != length(take)) return(NULL)
-    list(row_id = ids[take], x = as.numeric(xy[, 1L]), y = as.numeric(xy[, 2L]),
-         lonlat = lonlat, kind = kind, points = all_points)
+    c(list(row_id = ids[take], x = as.numeric(xy[, 1L]), y = as.numeric(xy[, 2L]),
+           lonlat = lonlat, kind = kind, points = all_points),
+      if (lonlat) list(crs = cr$wkt))
   }
 }
 
@@ -770,6 +775,12 @@
 #' silence.
 #' When the probe was taken on POINT geometry and the data is not, or the
 #' reverse, a mismatch is refused as that, not as folds from different data.
+#' A row that differs in EPSG:4326 is compared again after the data is moved
+#' to the CRS the probe was taken in (\code{probe$crs}, or for folds saved
+#' without it the CRS they were built in), and, for points, after the probe
+#' is moved from there to the CRS of the data.  It counts as different only
+#' when it differs every time: a reprojected copy of the layer agrees with
+#' it one way or the other, also on another datum.
 #'
 #' @param folds A \code{make_folds()} return value, or \code{NULL}.
 #' @param data_sf The sf being cross-validated, as the caller supplied it,
@@ -840,8 +851,13 @@
   # moved by 500 units.
   tol <- if (isTRUE(probe$lonlat)) 1e-6
          else .same_values_tol(now$x, now$y, rel = 1e-9)
-  dx  <- abs(probe$x[ok] - now$x[m[ok]])
-  dy  <- abs(probe$y[ok] - now$y[m[ok]])
+  differs <- function(a, b) {
+    dx <- abs(a$x - b$x)
+    dy <- abs(a$y - b$y)
+    # Longitudes 180 and -180 are one meridian.
+    if (isTRUE(probe$lonlat)) dx <- pmin(dx %% 360, 360 - dx %% 360)
+    ifelse(is.finite(dx) & is.finite(dy), !(dx <= tol & dy <= tol), NA)
+  }
   # An empty or non-finite geometry gives NaN on both sides, and NaN <= tol is
   # NA -- so `bad` was NA and `if (bad > 0L)` died with R's internal "missing
   # value where TRUE/FALSE needed", turning make_folds() on a layer with one
@@ -849,9 +865,36 @@
   # on every subsequent cv_*() call.  Such a row cannot be compared, so it is
   # not evidence of a different dataset: exclude it, exactly as a row whose ID
   # is absent is excluded.
-  cmp <- is.finite(dx) & is.finite(dy)
-  bad <- sum(cmp & !(dx <= tol & dy <= tol))
-  ok[ok] <- cmp
+  at  <- function(p, i) list(x = p$x[i], y = p$y[i])
+  off <- differs(at(probe, ok), at(now, m[ok]))
+  # PROJ's routes to EPSG:4326 from two datums need not agree: from GDA94 it
+  # is a null shift and from GDA2020 a real one, so a layer in EPSG:28355
+  # and the same layer moved to EPSG:7855 lay 1.3e-5 degrees apart there and
+  # the folds were refused as built from different data.  The rows that
+  # differ are compared again with the data moved to the CRS the probe was
+  # taken in, and those that still differ with the probe moved to the data's:
+  # PROJ picks the shift by place, so one way there and back can miss by
+  # 0.3 m (EPSG:3577 to EPSG:20255) where the other does not.
+  if (isTRUE(probe$lonlat) && any(off, na.rm = TRUE)) {
+    home <- tryCatch(sf::st_crs(probe$crs %||% folds$params$crs),
+                     error = function(e) sf::NA_crs_)
+    seen_from <- function(g, crs) tryCatch({
+      g <- suppressWarnings(sf::st_transform(.xy_if_mixed_or_m(g), crs))
+      .fold_row_probe(sf::st_sf(..row_id = seq_along(g), geometry = g),
+                      max_probe = length(g), legacy = is.null(probe$kind))
+    }, error = function(e) NULL)
+    i <- which(ok)[which(off)]
+    back <- seen_from(sf::st_geometry(data_sf)[m[i]], home)
+    if (!is.null(back)) off[which(off)] <- !(differs(at(probe, i), back) %in% FALSE)
+    i <- which(ok)[which(off)]
+    if (length(i) && isTRUE(probe$points) && !is.na(home)) {
+      g <- sf::st_as_sf(data.frame(at(probe, i)), coords = c("x", "y"), crs = 4326)
+      there <- seen_from(sf::st_transform(sf::st_geometry(g), home), sf::st_crs(data_sf))
+      if (!is.null(there)) off[which(off)] <- !(differs(there, at(now, m[i])) %in% FALSE)
+    }
+  }
+  bad <- sum(off, na.rm = TRUE)
+  ok[ok] <- !is.na(off)
   # Folds built on coerce_to_points() of this very layer (or on the polygons,
   # handed a pointized copy) name the same rows, but each polygon's probe
   # point is its centroid while the pointized copy's is whatever point
