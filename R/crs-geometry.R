@@ -2975,8 +2975,8 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   }
   multi <- c("MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION")
   idx   <- which(as.character(sf::st_geometry_type(x, by_geometry = TRUE)) %in% multi)
-  # sf::st_is_empty(), which most callers go on to, stops on points in an
-  # sfc_GEOMETRY column with sf 1.0-15.
+  # Points in an sfc_GEOMETRY column come back in sfc_POINT, whose
+  # coordinates sf::st_coordinates() and sf::st_transform() read.
   if (!length(idx)) return(.typed_points(x))
 
   # Emptiness read off the structure, without a GEOS call per part: a matrix
