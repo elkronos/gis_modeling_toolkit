@@ -641,6 +641,25 @@ balanced by construction (fold sizes differ by at most one);
 within one), so folds differ by as much as the locations' sizes do.
 }
 
+\section{Layers that cover the globe}{
+
+A lon/lat layer that no local projection fits (samples around the globe) is
+projected to EPSG:3857, Web Mercator, by \code{\link[=ensure_projected]{ensure_projected()}}.  Its
+distances are not true metres: they are 1/cos(latitude) times too long, 2
+times at 60 degrees, and longitude 180 cuts them, so two points on either
+side of it read almost the Earth's circumference apart.  A \code{buffer} then
+leaves points in the training set that are nearer than it, and \code{block_size},
+an estimated range and the matching of \code{"nndm"} and \code{"knndm"} are off alike.
+Folds that rest on a distance raise a warning of class
+\code{spatialkit_global_distances} on such a layer.  Split the layer into
+regions, or project it first to a CRS whose distances suit it.  A layer
+that only straddles longitude 180, or circles a pole, gets a projection
+centred on it and raises no warning.  Its distances are near true close to
+the centre and less so away from it: in the projection centred on a pole
+they read at the equator up to 29\% too short or 41\% too long, depending on
+the direction, so a \code{buffer} on a hemisphere-wide layer is approximate.
+}
+
 \section{Numerical tolerances}{
 
 A point on the edge two grid cells share goes to the lower one, the cell

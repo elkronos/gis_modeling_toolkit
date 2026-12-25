@@ -2395,6 +2395,8 @@ compare_models_cv <- function(
       prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize),
       spatialkit_features_degenerate = function(e)
         .pointize_refused(e, "compare_models_cv", pointize))
+    .warn_global_distances(data_sf, fold_src, "compare_models_cv",
+                           .block_distance_what(block_size, auto_range), boundary)
     folds <- tryCatch(
       make_folds(fold_src, k = k, method = "block_kfold",
                  seed = if (is.null(seed)) 123L else seed,

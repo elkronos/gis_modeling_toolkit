@@ -214,6 +214,8 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
                          .cv_prep_boundary(dots[["boundary"]], data_sf),
                          dots[["pointize"]] %||% "auto")
   fold_boundary <- .cv_boundary_crs(dots[["boundary"]], "cv_block_size_sweep", to = pts)
+  .warn_global_distances(data_sf, pts, "cv_block_size_sweep", "The block sizes rest",
+                         dots[["boundary"]])
   bb  <- sf::st_bbox(pts)
   crs_lbl <- .fold_crs_label(pts)
   if (is.na(crs_lbl)) crs_lbl <- "the data's CRS"

@@ -4169,6 +4169,7 @@ estimate_sac_range <- function(points_sf, response_var,
   points_sf <- points_sf[ord, , drop = FALSE]
 
   pts <- ensure_projected(points_sf)
+  .warn_global_distances(points_sf, pts, "estimate_sac_range", "The range rests")
   # A row with a location as given can lose it in the projection (a latitude
   # beyond 90 comes back NaN); it is dropped as the rows above are.  The
   # floor on locations below then counts the rows kept.
@@ -5817,6 +5818,23 @@ print.sac_range <- function(x, ...) {
 #' `"leave_location_out"` gives each fold the same number of locations (to
 #' within one), so folds differ by as much as the locations' sizes do.
 #'
+#' @section Layers that cover the globe:
+#' A lon/lat layer that no local projection fits (samples around the globe) is
+#' projected to EPSG:3857, Web Mercator, by [ensure_projected()].  Its
+#' distances are not true metres: they are 1/cos(latitude) times too long, 2
+#' times at 60 degrees, and longitude 180 cuts them, so two points on either
+#' side of it read almost the Earth's circumference apart.  A `buffer` then
+#' leaves points in the training set that are nearer than it, and `block_size`,
+#' an estimated range and the matching of `"nndm"` and `"knndm"` are off alike.
+#' Folds that rest on a distance raise a warning of class
+#' `spatialkit_global_distances` on such a layer.  Split the layer into
+#' regions, or project it first to a CRS whose distances suit it.  A layer
+#' that only straddles longitude 180, or circles a pole, gets a projection
+#' centred on it and raises no warning.  Its distances are near true close to
+#' the centre and less so away from it: in the projection centred on a pole
+#' they read at the equator up to 29% too short or 41% too long, depending on
+#' the direction, so a `buffer` on a hemisphere-wide layer is approximate.
+#'
 #' @section Numerical tolerances:
 #' A point on the edge two grid cells share goes to the lower one, the cell
 #' with the lower index in the full grid (`params$blocks$source_row`; the grid
@@ -6410,6 +6428,10 @@ make_folds <- function(points_sf, k,
   # ones the folds name.
   .projected_located <- function(label) {
     pts <- ensure_projected(points_sf)
+    .warn_global_distances(points_sf, pts, "make_folds", switch(method,
+      block_kfold  = if (is.null(blocks)) .block_distance_what(block_size, auto_range),
+      buffered_loo = "`buffer` is read",
+      "The folds are matched to the prediction points"))
     off <- !.located_rows(pts)
     if (any(off)) {
       .log_warn("make_folds(%s): dropping %d point(s) without a location once projected (%s).",
@@ -9067,6 +9089,91 @@ make_folds <- function(points_sf, k,
 }
 
 
+#' Does a lon/lat layer get the global projection when it is projected alone?
+#'
+#' EPSG:3857 on a layer that took its CRS from something else (a boundary, a
+#' supplied range) does not say that the layer covers the globe.
+#'
+#' @param x An sf object.
+#' @return \code{TRUE} or \code{FALSE}; \code{NA} for coordinates that are not
+#'   in longitude and latitude, which have no projection to choose.
+#' @keywords internal
+#' @noRd
+.fits_only_global_crs <- function(x) {
+  x <- .xy_if_mixed(x)
+  if (is.null(.crs_or_null(x)) && isTRUE(.looks_like_lonlat(x)$lonlat))
+    x <- sf::st_set_crs(x, 4326)
+  if (!.is_longlat(x)) return(NA)
+  isTRUE(.pick_local_projected_crs(x)$crs == sf::st_crs(3857))
+}
+
+
+#' Warn that distances on a layer covering the globe are not true metres
+#'
+#' \code{ensure_projected()} gives a lon/lat layer that no local projection
+#' fits EPSG:3857, with a log line.  Mercator stretches distances by
+#' 1/cos(latitude) and cuts the Earth at longitude 180, so a \code{buffer} of
+#' 1000 km left points 400 km away in the training set.  A layer that only
+#' straddles 180, or circles a pole, gets a projection of its own and is not
+#' warned about, nor is data the caller projected.  A regional layer that took
+#' EPSG:3857 from a lon/lat \code{boundary} covering the globe is warned about
+#' in words that name the boundary.
+#'
+#' @param before The layer as given.
+#' @param after The layer once projected.
+#' @param caller Calling function name.
+#' @param what What rests on the distances, for the message; \code{NULL}
+#'   when nothing does, and nothing is warned.
+#' @param boundary The boundary whose CRS \code{after} may have taken: a
+#'   projected one is the caller's choice of CRS.
+#' @param given_crs The CRS \code{after} was moved to when it was not chosen
+#'   from the layer (\code{fold_separation()} measures in the range's), or
+#'   \code{NULL}.
+#' @return \code{TRUE}, invisibly, when it warned.
+#' @keywords internal
+#' @noRd
+.warn_global_distances <- function(before, after, caller, what, boundary = NULL,
+                                   given_crs = NULL) {
+  chosen <- .is_longlat(before) || is.null(.crs_or_null(before))
+  given  <- !is.null(boundary) && !is.null(.crs_or_null(boundary)) &&
+    !.is_longlat(boundary)
+  if (is.null(what) || !chosen || given ||
+      !isTRUE(sf::st_crs(after) == sf::st_crs(3857)))
+    return(invisible(FALSE))
+  # With nothing else to take a CRS from, EPSG:3857 is the layer's own.
+  own <- if (is.null(boundary) && is.null(given_crs)) TRUE else
+    .fits_only_global_crs(before)
+  if (is.na(own) || (!own && is.null(boundary))) return(invisible(FALSE))
+  why <- if (own) "no local projection fits the extent of this lon/lat layer" else
+    paste0("the data take their projection from `boundary`, and no local ",
+           "projection fits its lon/lat extent")
+  fix <- if (!own)
+    paste0("Crop `boundary` to the area around the data, or transform it to a ",
+           "projected CRS whose distances suit the data.")
+  else if (is.null(boundary))
+    paste0("Split the layer into regions, or project it first to a CRS whose ",
+           "distances suit it.")
+  else
+    paste0("Split the layer and `boundary` into regions, or project both first ",
+           "to a CRS whose distances suit them.")
+  .warn_classed(
+    "spatialkit_global_distances",
+    paste0("%s(): %s, so distances are measured in EPSG:3857 (Web Mercator) ",
+           "and are not true metres: they read 1/cos(latitude) times too long ",
+           "(2 times at 60 degrees), and two points on either side of ",
+           "longitude 180 read almost the Earth's circumference apart. %s on ",
+           "them. %s"),
+    caller, why, what, fix)
+  invisible(TRUE)
+}
+
+# `what` for the blocks a cv_*() builds: only a size in CRS units is a distance.
+.block_distance_what <- function(block_size, auto_range) {
+  if (!is.null(block_size)) "`block_size` is read"
+  else if (isTRUE(auto_range)) "The autocorrelation range that sizes the blocks rests"
+}
+
+
 #' Say which arguments of \code{make_folds()} the method does not read
 #'
 #' \code{method} defaults to random folds, so \code{make_folds(x, k = 5,
@@ -9328,6 +9435,8 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
 
   if (is.null(folds)) {
     message("cv_gwr(): no folds supplied -- using spatial block k-fold CV (k=", k, ").")
+    .warn_global_distances(data_sf, dat_sf, "cv_gwr",
+                           .block_distance_what(block_size, auto_range), boundary)
     folds <- make_folds(dat_sf, k = k, method = "block_kfold",
                         seed = seed,
                         boundary = .cv_boundary_crs(boundary, "cv_gwr", to = dat_sf),
@@ -9632,6 +9741,8 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
 
   if (is.null(folds)) {
     message("cv_bayes(): no folds supplied -- using spatial block k-fold CV (k=", k, ").")
+    .warn_global_distances(data_sf, dat_sf, "cv_bayes",
+                           .block_distance_what(block_size, auto_range), boundary)
     folds <- make_folds(dat_sf, k = k, method = "block_kfold",
                         seed = seed,
                         boundary = .cv_boundary_crs(boundary, "cv_bayes", to = dat_sf),
@@ -10252,6 +10363,8 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
 
   if (is.null(folds)) {
     message(.caller, "(): no folds supplied -- using spatial block k-fold CV (k=", k, ").")
+    .warn_global_distances(data_sf, dat_sf, .caller,
+                           .block_distance_what(block_size, auto_range), boundary)
     folds <- make_folds(dat_sf, k = k, method = "block_kfold",
                         seed = seed,
                         boundary = .cv_boundary_crs(boundary, .caller, to = dat_sf),

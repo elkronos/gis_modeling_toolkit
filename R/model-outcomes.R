@@ -375,6 +375,8 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
   if (cv && is.null(folds)) {
     att <- sf::st_drop_geometry(pts)[, unique(resps), drop = FALSE]
     src <- pts[rowSums(!is.na(att)) > 0L, , drop = FALSE]
+    .warn_global_distances(data_sf, pts, "model_outcomes",
+                           .block_distance_what(block_size, FALSE), boundary)
     folds <- make_folds(src, k = k, method = "block_kfold",
                         seed = if (is.null(seed)) 123L else seed,
                         boundary = .cv_boundary_crs(boundary, "model_outcomes",

@@ -270,6 +270,8 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
     pts <- .xy_if_mixed(.pointize_auto(pts, "fold_separation", "`data_sf`"))
   pts <- if (is.null(rng_crs)) ensure_projected(pts) else
     .transform_or_stamp(pts, rng_crs, what = "data_sf", caller = "fold_separation")
+  .warn_global_distances(data_sf, pts, "fold_separation", "The distances reported rest",
+                         given_crs = rng_crs)
   pts <- sf::st_zm(pts, drop = TRUE, what = "ZM")
   crs_lbl <- .fold_crs_key(pts)
 
