@@ -1743,8 +1743,10 @@ assign_features_to_polygons <- function(
 #' minor axis stretched by \code{1 / anis1} as gstat does.  Callers that hold
 #' coordinates use that.  A second attribute, \code{"cor_sep"}, is the same
 #' correlation as a function of separations \code{(dx, dy)}, vectors of one
-#' length, for callers that average it over pairs.  The 3-D terms (\code{ang2}, \code{ang3},
-#' \code{anis2}) do not act on 2-D coordinates and are ignored.
+#' length, for callers that average it over pairs.  The 3-D terms (\code{ang2},
+#' \code{ang3}, \code{anis2}) are not read: a caller refuses a model in which
+#' they change distances in x and y (\code{.refuse_tilted_vgm()}) before it
+#' uses the correlation.
 #'
 #' There is deliberately no special case at \code{h = 0}.  The nugget captures
 #' measurement error and variation below the sampling resolution, so two
@@ -1824,6 +1826,59 @@ assign_features_to_polygons <- function(
     }
   }
   fn
+}
+
+# TRUE for a variogram model whose 3-D anisotropy terms change distances in x
+# and y.  gstat applies ang2 (dip), ang3 (rotation about the major axis) and
+# anis2 to 2-D separations too, with dz = 0: under vgm(0.9, "Exp", 300, 0.1,
+# anis = c(0, 80, 0, 0.9, 0.1)) the range to the north is about 30, not 300.
+# Each component's squared distance in the plane is compared with the one its
+# ang1 and anis1 alone give, so a term that does nothing there (anis2 with
+# ang2 = ang3 = 0, a dip with anis2 = 1) is not a tilt.
+.vgm_is_tilted <- function(vgm_model) {
+  if (!is.data.frame(vgm_model) || !all(c("model", "psill") %in% names(vgm_model)))
+    return(FALSE)
+  term <- function(nm, default, positive = FALSE) {
+    v <- if (nm %in% names(vgm_model)) as.numeric(vgm_model[[nm]])
+         else rep(default, nrow(vgm_model))
+    v[!is.finite(v) | (positive & v <= 0)] <- default
+    v
+  }
+  a1 <- term("ang1", 0) * pi / 180
+  a2 <- term("ang2", 0) * pi / 180
+  a3 <- term("ang3", 0) * pi / 180
+  r1 <- term("anis1", 1, TRUE)
+  r2 <- term("anis2", 1, TRUE)
+  # x and y along the model's three axes: the major axis, then the two
+  # stretched by 1 / anis1 and 1 / anis2.
+  metric <- function(i, a2, a3)
+    crossprod(rbind(
+      cos(a2) * c(sin(a1[i]), cos(a1[i])),
+      c(-cos(a3) * cos(a1[i]) - sin(a3) * sin(a2) * sin(a1[i]),
+        cos(a3) * sin(a1[i]) - sin(a3) * sin(a2) * cos(a1[i])) / r1[i],
+      c(sin(a3) * cos(a1[i]) - cos(a3) * sin(a2) * sin(a1[i]),
+        -sin(a3) * sin(a1[i]) - cos(a3) * sin(a2) * cos(a1[i])) / r2[i]))
+  use <- which(as.character(vgm_model$model) != "Nug" & vgm_model$psill > 0 &
+                 (a2 != 0 | a3 != 0))
+  any(vapply(use, function(i) {
+    flat <- metric(i, 0, 0)
+    max(abs(metric(i, a2[i], a3[i]) - flat)) > 1e-8 * max(flat)
+  }, logical(1)))
+}
+
+# Stop on such a model in a supplied `sac`.  A tilt has no meaning for points
+# in the plane, and ignoring it gave kriging_adequacy() a plain_var from
+# another model than the one gstat kriged with (kr_gain below 0), and design
+# effects two to three times too large.
+.refuse_tilted_vgm <- function(vgm_model, caller) {
+  if (.vgm_is_tilted(vgm_model))
+    stop(sprintf(paste0(
+      "%s(): the variogram model in `sac` has 3-D anisotropy terms (ang2, ang3, ",
+      "anis2) that tilt it out of the plane and change its distances in x and y, ",
+      "which has no meaning for points in two dimensions. Give the anisotropy in ",
+      "the plane alone: gstat::vgm(..., anis = c(angle, ratio))."), caller),
+      call. = FALSE)
+  invisible(NULL)
 }
 
 # Separations of the pairs of rows of a coordinate matrix, each pair once, in
@@ -2824,7 +2879,9 @@ assign_features_to_polygons <- function(
 #'   structure was found, whose model is a pure nugget: it is used, and gives
 #'   a design effect of 1. A `sac` with no `variogram_model` attribute, such
 #'   as a plain number or a `units` object, is a range without a correlation
-#'   function, and is set aside the same way. A `sac` fitted to residuals
+#'   function, and is set aside the same way. A model whose 3-D anisotropy
+#'   terms (gstat's `ang2`, `ang3`, `anis2`) change distances in x and y is
+#'   an error. A `sac` fitted to residuals
 #'   (`attr(sac, "detrended")` `TRUE`) is used as given, with a warning when
 #'   it corrects response columns (see "Standard errors and design effects").
 #' @param deff_max_n Cells with more than this many points are subsampled
@@ -4006,6 +4063,7 @@ summarize_by_cell <- function(assigned_points_sf,
       }
     }
     cor_fn <- .vgm_correlation_fn(vgm_model)
+    if (!is.null(cor_fn)) .refuse_tilted_vgm(vgm_model, "summarize_by_cell")
     if (is.null(cor_fn) && .vgm_is_pure_nugget(vgm_model)) {
       # No structured component: distinct observations are uncorrelated and
       # a design effect of 1 is the exact answer, not a fallback.  It used to

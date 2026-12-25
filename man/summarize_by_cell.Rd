@@ -170,7 +170,9 @@ names the rejection. The exception is a \code{sac} refused because no spatial
 structure was found, whose model is a pure nugget: it is used, and gives
 a design effect of 1. A \code{sac} with no \code{variogram_model} attribute, such
 as a plain number or a \code{units} object, is a range without a correlation
-function, and is set aside the same way. A \code{sac} fitted to residuals
+function, and is set aside the same way. A model whose 3-D anisotropy
+terms (gstat's \code{ang2}, \code{ang3}, \code{anis2}) change distances in x and y is
+an error. A \code{sac} fitted to residuals
 (\code{attr(sac, "detrended")} \code{TRUE}) is used as given, with a warning when
 it corrects response columns (see "Standard errors and design effects").}
 

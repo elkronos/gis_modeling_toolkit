@@ -585,7 +585,8 @@ plot.sac_range <- function(x, ...) {
   # The points are all pairs, and variogramLine() draws an anisotropic model
   # in one direction, east-west: said, or the line reads as a poor fit.
   if (any(c(vm$anis1, if (!is.null(overlay)) attr(overlay, "variogram_model")$anis1) < 1,
-          na.rm = TRUE))
+          na.rm = TRUE) || .vgm_is_tilted(vm) ||
+      (!is.null(overlay) && .vgm_is_tilted(attr(overlay, "variogram_model"))))
     p <- p + ggplot2::labs(caption = .wrap_label(paste(c(overlay_caption, paste0(
       "The model is anisotropic: its line is drawn for the east-west ",
       "direction.")), collapse = "\n"), 72))

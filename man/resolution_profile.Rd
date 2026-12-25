@@ -129,7 +129,9 @@ raw response without \code{predictor_vars}, the residuals on them with;
 a sac whose \code{detrended} attribute says otherwise is used with a
 warning.  Its range is read in its own CRS (\code{attr(sac, "crs")}),
 to which the points are transformed first, so the area, the floor and
-\code{cell_diam_median} are then in that CRS's units.  A sac whose
+\code{cell_diam_median} are then in that CRS's units.  A model whose
+3-D anisotropy terms (\pkg{gstat}'s \code{ang2}, \code{ang3},
+\code{anis2}) change distances in x and y is an error.  A sac whose
 range was rejected (\code{NA} with a \code{rejected_reason}) gives
 \code{cp} its nugget (held to the semivariance of nearest-neighbour
 pairs, and not at all when it is at the fit's lower bound), with a
