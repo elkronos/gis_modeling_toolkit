@@ -407,7 +407,9 @@
 #'   the standard error of the fitted value.  For the Bayesian predictive
 #'   SD, the one that goes with
 #'   prediction intervals and \code{cv_bayes()}'s calibration, pass
-#'   \code{type = "predict"} as well.
+#'   \code{type = "predict"} as well.  When a backend's draws fail on some
+#'   rows, the surface has predictions only, with a warning of class
+#'   \code{spatialkit_se_failed} that gives the cause.
 #' @param ... Passed to \code{predict()}, e.g. \code{type = "predict"} for a
 #'   \code{bayesian_fit}.  Not \code{draws} or \code{se.fit}, which this
 #'   function sets itself and refuses here.
@@ -663,6 +665,8 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
   preds_vec <- rep(NA_real_, n)
   se_vec    <- if (isTRUE(se)) rep(NA_real_, n) else NULL
   se_ok     <- isTRUE(se)
+  se_drawn  <- FALSE        # a chunk has given its draws
+  se_failed <- NULL         # the chunk whose draws failed, and why
 
   # With se = TRUE the point predictions can be read off the same draw matrix
   # instead of drawing the posterior a second time per chunk -- but only when
@@ -724,8 +728,23 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
         d <- try(stats::predict(object, newdata = blk, draws = TRUE, ...),
                  silent = TRUE)
         if (inherits(d, "try-error") || !is.matrix(d)) {
-          se_ok <- FALSE          # backend has no draw interface; report once
+          se_ok <- FALSE          # reported once, after the loop
+          # Draws that fail are not a backend without draws, and the log line
+          # for the latter hid the error.  Without draws, predict() ignores
+          # `draws` and returns a vector, or refuses the argument whatever its
+          # value, as a forest does: `draws = FALSE` then fails as well.
+          failed <- inherits(d, "try-error")
+          if (se_drawn ||
+              (failed && !inherits(
+                try(suppressWarnings(stats::predict(object, newdata = blk,
+                                                    draws = FALSE, ...)),
+                    silent = TRUE), "try-error")))
+            se_failed <- list(
+              from = s, to = e,
+              why = if (failed) .try_error_message(d)
+                    else "predict(draws = TRUE) did not return a matrix")
         } else {
+          se_drawn <- TRUE
           se_vec[idx] <- apply(d, 2L, stats::sd)
           if (derive_pred) {
             preds_vec[idx] <- colMeans(d)
@@ -752,7 +771,14 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     }
   }, caller = "predict_surface", n_total = n)
 
-  if (isTRUE(se) && !se_ok)
+  if (!is.null(se_failed))
+    .warn_classed("spatialkit_se_failed",
+                  paste0("predict_surface(): the posterior draws failed on rows ",
+                         "%d-%d (%s), so the surface has no .pred_se; returning ",
+                         "predictions only."),
+                  se_failed$from, se_failed$to, se_failed$why,
+                  data = list(rows = c(se_failed$from, se_failed$to)))
+  else if (isTRUE(se) && !se_ok)
     .log_warn(paste0("predict_surface(): `se = TRUE` but this backend gives ",
                      "neither posterior draws nor standard errors; returning ",
                      "predictions only."))

@@ -531,6 +531,10 @@ NULL
 #'   standard deviation is beyond the largest double, so its `..sd_*` is
 #'   `Inf` and its standard errors and interval are `NA`. Divide the column
 #'   by a power of ten. Fields: `columns` and `cells`.
+#' * `spatialkit_se_failed`. Raised by [predict_surface()] with `se = TRUE`.
+#'   The `predict(draws = TRUE)` method of a backend failed on some rows, so
+#'   the surface has no `.pred_se`. The message gives the cause. Fields:
+#'   `rows`, the first and last row of the chunk that failed.
 #' * `spatialkit_size_not_reached`. Raised by [resolution_profile()],
 #'   [select_resolution()] and [get_voronoi_seeds()]. A size does not give
 #'   the count it asks for (fewer than two cells, or more than k-means can

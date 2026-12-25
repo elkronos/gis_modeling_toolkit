@@ -67,7 +67,9 @@ observation noise.  A \code{gwr_fit} and a \code{gam_fit} likewise give
 the standard error of the fitted value.  For the Bayesian predictive
 SD, the one that goes with
 prediction intervals and \code{cv_bayes()}'s calibration, pass
-\code{type = "predict"} as well.}
+\code{type = "predict"} as well.  When a backend's draws fail on some
+rows, the surface has predictions only, with a warning of class
+\code{spatialkit_se_failed} that gives the cause.}
 
 \item{...}{Passed to \code{predict()}, e.g. \code{type = "predict"} for a
 \code{bayesian_fit}.  Not \code{draws} or \code{se.fit}, which this

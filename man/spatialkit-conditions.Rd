@@ -369,6 +369,10 @@ or drop those rows. Fields: \code{rows} and \code{n}.
 standard deviation is beyond the largest double, so its \verb{..sd_*} is
 \code{Inf} and its standard errors and interval are \code{NA}. Divide the column
 by a power of ten. Fields: \code{columns} and \code{cells}.
+\item \code{spatialkit_se_failed}. Raised by \code{\link[=predict_surface]{predict_surface()}} with \code{se = TRUE}.
+The \code{predict(draws = TRUE)} method of a backend failed on some rows, so
+the surface has no \code{.pred_se}. The message gives the cause. Fields:
+\code{rows}, the first and last row of the chunk that failed.
 \item \code{spatialkit_size_not_reached}. Raised by \code{\link[=resolution_profile]{resolution_profile()}},
 \code{\link[=select_resolution]{select_resolution()}} and \code{\link[=get_voronoi_seeds]{get_voronoi_seeds()}}. A size does not give
 the count it asks for (fewer than two cells, or more than k-means can
