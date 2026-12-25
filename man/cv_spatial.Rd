@@ -76,8 +76,12 @@ afterwards.  Default 123; \code{NULL} draws the per-fold seeds from the
 session's RNG state, and advances it.}
 
 \item{boundary}{Optional polygon layer (sf or sfc).  Data without a CRS are
-aligned to it, and the blocks built when \code{folds} is \code{NULL} are clipped to
-it (see \code{\link[=make_folds]{make_folds()}} and \link{spatialkit-geometry}).}
+aligned to it, lon/lat data are projected to its CRS (or to the one
+\code{\link[=ensure_projected]{ensure_projected()}} chooses for it), and the blocks built when \code{folds}
+is \code{NULL} are clipped to it (see \code{\link[=make_folds]{make_folds()}} and
+\link{spatialkit-geometry}).  Projected data keep their CRS, whatever the
+boundary's: distances such as \code{block_size} or a fixed GWR bandwidth stay
+in the units of the data.}
 
 \item{pointize}{How a feature that is not a point is reduced to one before
 fitting: a mode of \code{\link[=coerce_to_points]{coerce_to_points()}}.  Default \code{"auto"}.}

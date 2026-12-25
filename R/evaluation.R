@@ -2147,9 +2147,16 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #'   \code{make_folds(method = "knndm", prediction_points = )} builds folds
 #'   matched to them.
 #' @param boundary Optional polygon sf/sfc.  When the folds are built here,
-#'   the block grid is clipped to it, as in \code{\link{make_folds}()}.  It
-#'   is also passed to each backend's \code{cv_*()} function, which projects
-#'   the data to its CRS before fitting, with supplied \code{folds} too.
+#'   the block grid is clipped to it, as in \code{\link{make_folds}()}.  The
+#'   data are also projected to its CRS (or to the one
+#'   \code{\link{ensure_projected}()} chooses for a lon/lat boundary) before
+#'   every backend is fitted, with supplied \code{folds} too.  This differs
+#'   from \code{\link{cv_spatial}()} and the other \code{cv_*()} functions, which leave
+#'   projected data in their own CRS.  A \code{block_size}, a fixed GWR
+#'   \code{bandwidth} or a \code{gp_resolution} is then in the units of that
+#'   CRS, and a warning of class \code{spatialkit_boundary_moves_data} says so
+#'   when it is not the CRS of projected data.  Pass the boundary in the CRS
+#'   of the data to have them stay in it.
 #' @param pointize How a feature that is not a point is reduced to one (see
 #'   \code{\link{coerce_to_points}()}); default \code{"auto"}.  It also
 #'   decides where a
@@ -2367,6 +2374,12 @@ compare_models_cv <- function(
   # cv_gwr(pointize = "centroid")).  The provenance probe stays on the geometry
   # as supplied, which is what each cv_*() checks it against.
   .warn_fold_args_ignored(folds, block_size, auto_range, "compare_models_cv")
+  .warn_boundary_moves_data(
+    data_sf, boundary,
+    c(if (is.null(folds) && !is.null(block_size)) "block_size",
+      if ("GWR" %in% models) .backend_distance_args("GWR", gwr_args),
+      if ("Bayesian" %in% models) .backend_distance_args("Bayesian", bayes_args)),
+    "compare_models_cv")
   if (is.null(folds)) {
     # On the rows a model can use, as each cv_*() builds its own: laid over
     # the layer as passed, blocks were cut and balanced over rows with no
@@ -2394,6 +2407,10 @@ compare_models_cv <- function(
              conditionMessage(e), call. = FALSE))
     folds$params$row_probe <- .fold_row_probe(data_sf)
   }
+
+  # Every backend is scored in the CRS of `boundary`, as documented; on its
+  # own a cv_*() leaves projected data in theirs (.cv_prep_boundary()).
+  boundary <- .boundary_sets_crs(boundary)
 
   comparison_rows <- list(); by_fold_rows <- list(); cv_results <- list()
 

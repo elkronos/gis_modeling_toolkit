@@ -215,6 +215,12 @@ NULL
 #'   a bound of the ladder set the count. Read `edge` in the
 #'   [select_resolution()] result; [resolution_profile()] describes the
 #'   bounds. Fields: `edge`, `criterion` and `n`.
+#' * `spatialkit_boundary_moves_data`. Raised by [compare_models_cv()] and
+#'   [model_outcomes()]. Projected data are moved to the CRS `boundary` sets,
+#'   so a distance given (`block_size`, a fixed `bandwidth`,
+#'   `gp_resolution`) is read in the units of that CRS. Transform the
+#'   boundary to the CRS of the data to have them stay in it. Fields:
+#'   `arguments`, `data_crs` and `boundary_crs`.
 #' * `spatialkit_cells_degenerate` (error; a warning from
 #'   [ensure_stable_poly_id()]). Raised by [build_tessellation()],
 #'   [create_voronoi_polygons()], [create_grid_polygons()],

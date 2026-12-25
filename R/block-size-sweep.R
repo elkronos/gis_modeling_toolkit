@@ -209,7 +209,9 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
   # the boundary, as its own folds are.
   if (!is.null(dots[["boundary"]]))
     dots$boundary <- .cv_boundary_crs(dots[["boundary"]], "cv_block_size_sweep")
-  pts <- prep_model_data(data_sf, response_var, predictor_vars, dots[["boundary"]],
+  # Projected data keep their CRS here as they do in cv_spatial().
+  pts <- prep_model_data(data_sf, response_var, predictor_vars,
+                         .cv_prep_boundary(dots[["boundary"]], data_sf),
                          dots[["pointize"]] %||% "auto")
   fold_boundary <- .cv_boundary_crs(dots[["boundary"]], "cv_block_size_sweep", to = pts)
   bb  <- sf::st_bbox(pts)

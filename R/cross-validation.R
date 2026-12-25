@@ -931,7 +931,7 @@
 #' Give a cv_*() boundary that has no CRS one, once, naming the caller
 #'
 #' A \code{cv_*()} call hands \code{boundary} to \code{prep_model_data()},
-#' which takes the data's CRS from it, and to \code{make_folds()}, which clips
+#' which can take the data's CRS from it, and to \code{make_folds()}, which clips
 #' the blocks to it.  Each interpreted a CRS-less boundary on its own: a
 #' lon/lat one raised two R warnings, one from each, naming
 #' \code{ensure_projected()} rather than the caller or the argument.  Called
@@ -971,6 +971,89 @@
   crs <- .crs_or_null(to)
   if (is.null(crs)) return(boundary)
   .transform_or_stamp(boundary, crs, what = "boundary", caller = caller)
+}
+
+
+#' The boundary a cv_*() hands to prep_model_data(): none for projected data
+#'
+#' \code{prep_model_data(boundary = )} moves the data to the boundary's CRS,
+#' as it documents.  In a \code{cv_*()} that read a \code{block_size}, a fixed
+#' GWR bandwidth or a GP distance given in the data's units in other units: with
+#' data in feet and a boundary in longitude and latitude, 3000 ft became
+#' 3000 m, without a word.  A projected layer therefore keeps its CRS, as it
+#' does in \code{make_folds()}, which brings the boundary to it.  Data without
+#' a CRS, or in longitude and latitude, are still aligned to the boundary.
+#'
+#' \code{compare_models_cv()} documents that the data move to the boundary's
+#' CRS, and asks for that of the \code{cv_*()} it calls with
+#' \code{.boundary_sets_crs()}, a mark on the boundary.
+#'
+#' @param boundary The caller's \code{boundary} (after
+#'   \code{.cv_boundary_crs()}), or \code{NULL}.
+#' @param data_sf The layer as the caller received it.
+#' @param sets_crs Whether the boundary is to set the CRS of projected data.
+#' @return \code{boundary}, or \code{NULL} where the data keep their CRS.
+#'   Anything but an sf or sfc object is returned as it is, for
+#'   \code{prep_model_data()} to refuse.
+#' @keywords internal
+#' @noRd
+.cv_prep_boundary <- function(boundary, data_sf, sets_crs = FALSE) {
+  if (sets_crs || !(inherits(boundary, "sf") || inherits(boundary, "sfc")) ||
+      is.null(.crs_or_null(data_sf)) || .is_longlat(data_sf)) return(boundary)
+  NULL
+}
+
+.boundary_sets_crs <- function(boundary) {
+  if (!is.null(boundary)) attr(boundary, "spatialkit_sets_crs") <- TRUE
+  boundary
+}
+
+
+#' Warn that a boundary moves projected data to another CRS under a distance
+#'
+#' For the functions that document the move (\code{compare_models_cv()},
+#' \code{model_outcomes()}): a distance the caller gave is then read in the
+#' units of the boundary's CRS and not of the data's.
+#'
+#' @param data_sf The layer as given.
+#' @param boundary The caller's \code{boundary}, or \code{NULL}.
+#' @param distances Names of the distance arguments given, for the message;
+#'   with none there is nothing to warn about.
+#' @param caller Calling function name.
+#' @return \code{TRUE}, invisibly, when it warned.
+#' @keywords internal
+#' @noRd
+.warn_boundary_moves_data <- function(data_sf, boundary, distances, caller) {
+  if (!length(distances) ||
+      !(inherits(boundary, "sf") || inherits(boundary, "sfc")) ||
+      is.null(.crs_or_null(data_sf)) || .is_longlat(data_sf))
+    return(invisible(FALSE))
+  # What prep_model_data() will move the data to; it says itself whatever
+  # there is to say about the boundary.
+  to <- suppressWarnings(ensure_projected(.cv_boundary_crs(boundary, caller)))
+  if (is.null(.crs_or_null(to)) || sf::st_crs(to) == sf::st_crs(data_sf))
+    return(invisible(FALSE))
+  .warn_classed(
+    "spatialkit_boundary_moves_data",
+    paste0("%s(): the data are moved from their own CRS (%s) to the one ",
+           "`boundary` sets (%s), so %s %s read in the units of %s. Transform ",
+           "`boundary` to the CRS of the data with sf::st_transform() to have ",
+           "the data stay in it."),
+    caller, .fold_crs_text(.fold_crs_label(data_sf)),
+    .fold_crs_text(.fold_crs_label(to)),
+    paste(sprintf("`%s`", distances), collapse = " and "),
+    if (length(distances) > 1L) "are" else "is",
+    .fold_crs_text(.fold_crs_label(to)),
+    data = list(arguments = distances, data_crs = sf::st_crs(data_sf),
+                boundary_crs = sf::st_crs(to)))
+  invisible(TRUE)
+}
+
+# Of a backend's own arguments, the ones that are distances in CRS units.
+.backend_distance_args <- function(model, args) {
+  switch(model,
+    GWR = if (identical(args$adaptive, FALSE) && !is.null(args$bandwidth)) "bandwidth",
+    Bayesian = if (!is.null(args$gp_resolution)) "gp_resolution")
 }
 
 
@@ -9155,8 +9238,10 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
   data_sf <- .int64_row_ids(data_sf)
   folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "cv_gwr")
+  sets_crs <- isTRUE(attr(boundary, "spatialkit_sets_crs"))
   boundary <- .cv_boundary_crs(boundary, "cv_gwr")
-  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize)
+  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars,
+                            .cv_prep_boundary(boundary, data_sf, sets_crs), pointize)
   if (!("..row_id" %in% names(dat_sf)))
     stop("cv_gwr(): `prep_model_data()` must preserve `..row_id`.")
 
@@ -9456,8 +9541,10 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
   data_sf <- .int64_row_ids(data_sf)
   folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "cv_bayes")
+  sets_crs <- isTRUE(attr(boundary, "spatialkit_sets_crs"))
   boundary <- .cv_boundary_crs(boundary, "cv_bayes")
-  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize)
+  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars,
+                            .cv_prep_boundary(boundary, data_sf, sets_crs), pointize)
   if (!("..row_id" %in% names(dat_sf)))
     stop("cv_bayes(): `prep_model_data()` must preserve `..row_id`.")
 
@@ -9822,8 +9909,12 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
 #'   afterwards.  Default 123; `NULL` draws the per-fold seeds from the
 #'   session's RNG state, and advances it.
 #' @param boundary Optional polygon layer (sf or sfc).  Data without a CRS are
-#'   aligned to it, and the blocks built when `folds` is `NULL` are clipped to
-#'   it (see [make_folds()] and [spatialkit-geometry]).
+#'   aligned to it, lon/lat data are projected to its CRS (or to the one
+#'   [ensure_projected()] chooses for it), and the blocks built when `folds`
+#'   is `NULL` are clipped to it (see [make_folds()] and
+#'   [spatialkit-geometry]).  Projected data keep their CRS, whatever the
+#'   boundary's: distances such as `block_size` or a fixed GWR bandwidth stay
+#'   in the units of the data.
 #' @param pointize How a feature that is not a point is reduced to one before
 #'   fitting: a mode of [coerce_to_points()].  Default `"auto"`.
 #' @param predict_args A list of extra arguments for `predict()` on each
@@ -10061,6 +10152,7 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
   data_sf <- .int64_row_ids(data_sf)
   folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, .caller)
+  sets_crs <- isTRUE(attr(boundary, "spatialkit_sets_crs"))
   boundary <- .cv_boundary_crs(boundary, .caller)
   # A `fit_fn` that calls one of the package's fitters prepares each fold's
   # training rows again, and a response too far from zero for doubles to
@@ -10068,7 +10160,8 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
   # preparation of the layer below.
   end_run <- .once_per_run("spatialkit_response_imprecise")
   on.exit(end_run(), add = TRUE)
-  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize)
+  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars,
+                            .cv_prep_boundary(boundary, data_sf, sets_crs), pointize)
   keep_idx <- dat_sf$`..row_id`
 
   # Refuse folds built from other data before anything is fitted: the splits
