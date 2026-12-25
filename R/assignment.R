@@ -2017,6 +2017,9 @@ assign_features_to_polygons <- function(
 #' @keywords internal
 #' @noRd
 .cell_sd <- function(x) {
+  # Plain numbers, as sd() returns: the scaling below stopped on a `units`
+  # column with no spread in a cell.
+  x <- as.numeric(x)
   s <- sd(x, na.rm = TRUE)
   if (is.finite(s) && s >= .POOL_Y_MIN) return(s)
   sc <- .spread_scaled(x[!is.na(x)])
@@ -3034,7 +3037,9 @@ assign_features_to_polygons <- function(
 #'   `cell_weight` (always), `deff_applied` and `deff_method` when a design
 #'   effect was requested (any `deff` other than 1), and `cell_area` /
 #'   `n_per_area` when `area = TRUE` ("Output columns" gives the order). An input column also called `n` is not allowed to
-#'   shadow the count.
+#'   shadow the count. For a `units` column (`sf::st_area()`'s output) the
+#'   standard deviation, the standard error and the interval's bounds are
+#'   plain numbers in the column's unit.
 #'
 #'   `deff_applied` is `TRUE` on every row when a design-effect correction
 #'   was applied (exactly when the `"deff_applied"` attribute below is
@@ -3596,7 +3601,8 @@ summarize_by_cell <- function(assigned_points_sf,
       # values nor its values centred and scaled show spread beyond their
       # rounding.  A column with spread fails .no_spread() and is read as
       # before, to the last bit.
-      x_all <- df[[v]][!is.na(df[[v]])]
+      # as.numeric(): the readings below stopped on a `units` column.
+      x_all <- as.numeric(df[[v]][!is.na(df[[v]])])
       n_all <- n_all + length(x_all)
       s_all <- sd(x_all)
       if (!is.na(s_all) &&
@@ -3612,7 +3618,7 @@ summarize_by_cell <- function(assigned_points_sf,
       # downstream ("missing value where TRUE/FALSE needed").
       ok <- !is.na(df[[v]]) & !is.na(df[[id_col]])
       n_id <- n_id + sum(ok)
-      raw <- df[[v]][ok]
+      raw <- as.numeric(df[[v]][ok])
       s <- sd(raw)
       if (is.na(s)) next
       # The same reading on the rows with a cell id.  A column with spread
@@ -3972,7 +3978,10 @@ summarize_by_cell <- function(assigned_points_sf,
           st <- .col_stats(x)
           se <- .se_of(st)
           if (!is.finite(se) || !is.finite(st$df) || st$df <= 0) return(NA_real_)
-          mean(x, na.rm = TRUE) + side * stats::qt(.p, df = st$df) * se
+          # A plain number, as the sd and the SE are, for a `units` column
+          # (st_area()'s output) too: units refuses to add a plain number to
+          # its mean, and the call stopped.
+          as.numeric(mean(x, na.rm = TRUE)) + side * stats::qt(.p, df = st$df) * se
         }
       })
       fns[[paste0("..ci_lo_", prefix)]] <- function(x) .ci_bound(x, -1)

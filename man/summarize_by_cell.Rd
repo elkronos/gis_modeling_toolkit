@@ -301,7 +301,9 @@ numeric response and predictor, \verb{..neff_*} / \verb{..df_*} / \verb{..ci_lo_
 \code{cell_weight} (always), \code{deff_applied} and \code{deff_method} when a design
 effect was requested (any \code{deff} other than 1), and \code{cell_area} /
 \code{n_per_area} when \code{area = TRUE} ("Output columns" gives the order). An input column also called \code{n} is not allowed to
-shadow the count.
+shadow the count. For a \code{units} column (\code{sf::st_area()}'s output) the
+standard deviation, the standard error and the interval's bounds are
+plain numbers in the column's unit.
 
 \code{deff_applied} is \code{TRUE} on every row when a design-effect correction
 was applied (exactly when the \code{"deff_applied"} attribute below is
