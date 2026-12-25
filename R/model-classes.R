@@ -1841,6 +1841,7 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
 #' @param object A \code{bayesian_fit}.
 #' @param pred_df The prediction data.frame from
 #'   \code{.prepare_brms_pred_df()}.
+#' @param caller,what Method name and name of the data, for the log line.
 #' @return A list with \code{df} (possibly with rows appended), \code{n_pad}
 #'   (how many were appended, to be dropped from the draw matrix),
 #'   \code{c_scale} (the factor for the gp() term's \code{c}; 1 when the rows
@@ -1848,7 +1849,9 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
 #'   \code{beyond} (logical, one per row of \code{pred_df}).
 #' @keywords internal
 #' @noRd
-.pin_gp_boundary_rows <- function(object, pred_df) {
+.pin_gp_boundary_rows <- function(object, pred_df,
+                                  caller = "predict.bayesian_fit()",
+                                  what = "`newdata`") {
   none <- list(df = pred_df, n_pad = 0L, c_scale = 1,
                beyond = rep(FALSE, nrow(pred_df)))
   rng <- object$info$gp_xy_range
@@ -1868,9 +1871,9 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
   if (any(is.finite(c(ox, oy))) &&
       (ox[1L] < xr[1L] || ox[2L] > xr[2L] ||
        oy[1L] < yr[1L] || oy[2L] > yr[2L]))
-    .log_info(paste0("predict.bayesian_fit(): `newdata` reaches outside the ",
+    .log_info(paste0("%s: %s reaches outside the ",
                      "training coordinate envelope; those predictions are ",
-                     "extrapolation."))
+                     "extrapolation."), caller, what)
 
   pad <- pred_df[c(1L, 1L), , drop = FALSE]
   pad[["..x"]] <- xr
@@ -1958,6 +1961,63 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
   if (!found) return(NULL)
   model_obj$formula$formula <- f
   model_obj
+}
+
+
+#' Draw from the posterior with the GP boundary held at the fitted one
+#'
+#' The one path from a prediction data.frame to draws, for \code{predict()}
+#' and for \code{fitted()} on a copy given other data.  The two padding rows
+#' and, on brms < 2.23.0, the rescaled gp(c = ) hold the boundary (see
+#' \code{.pin_gp_boundary_rows()}), and the padding columns are dropped again
+#' immediately.  brms >= 2.23.0 reuses the fitted boundary itself.
+#'
+#' @param object A \code{bayesian_fit}.
+#' @param pred_df The data.frame from \code{.prepare_brms_pred_df()}.
+#' @param draw_fn \code{brms::posterior_epred} or
+#'   \code{brms::posterior_predict}.
+#' @param caller,what Method name and name of the data, for the messages.
+#' @return What \code{draw_fn} returned, one column per row of
+#'   \code{pred_df}, \code{NA} in the columns of rows beyond the boundary; a
+#'   \code{try-error} when the draw failed.
+#' @keywords internal
+#' @noRd
+.draw_gp_held <- function(object, pred_df, draw_fn, caller, what) {
+  model_obj <- object$engine
+  pinned <- .pin_gp_boundary_rows(object, pred_df, caller, what)
+  if (pinned$c_scale < 1 && utils::packageVersion("brms") < "2.23.0") {
+    held <- .scale_gp_c(model_obj, pinned$c_scale)
+    if (is.null(held))
+      .warn_and_log(paste0("%s: %s widens the GP boundary and the engine's ",
+                           "formula has no gp(c = ) term to hold it with, so ",
+                           "these predictions depend on which rows share the ",
+                           "call."), caller, what)
+    else model_obj <- held
+  }
+  # which(): fitted() can hand over a row without a location, whose flag is NA.
+  beyond <- which(pinned$beyond)
+  if (length(beyond))
+    .warn_and_log(paste0("%s: %d of %d row(s) of %s ",
+                         "lie beyond the GP boundary the model was fitted with ",
+                         "(further than L = %.3g scaled units from the centre ",
+                         "of the training coordinates), where the approximate ",
+                         "GP means nothing; they are returned as NA."),
+                  caller, length(beyond), length(pinned$beyond), what,
+                  object$info$gp_c * object$info$gp_S)
+  draw_mat <- try(draw_fn(model_obj, newdata = pinned$df), silent = TRUE)
+  if (is.matrix(draw_mat) && pinned$n_pad > 0L &&
+      ncol(draw_mat) == nrow(pinned$df))
+    draw_mat <- draw_mat[, seq_len(ncol(draw_mat) - pinned$n_pad), drop = FALSE]
+  # An ordinal or categorical epred is a draws x rows x categories array; the
+  # padding rows are dropped from it too, so the caller's message counts the
+  # user's rows (it said "150 x 7 x 3" for five).
+  if (is.array(draw_mat) && length(dim(draw_mat)) == 3L && pinned$n_pad > 0L &&
+      dim(draw_mat)[2L] == nrow(pinned$df))
+    draw_mat <- draw_mat[, seq_len(dim(draw_mat)[2L] - pinned$n_pad), ,
+                         drop = FALSE]
+  if (is.matrix(draw_mat) && ncol(draw_mat) == length(pinned$beyond))
+    draw_mat[, beyond] <- NA_real_
+  draw_mat
 }
 
 
@@ -2110,42 +2170,11 @@ predict.bayesian_fit <- function(object, newdata = NULL,
   # Build prediction data.frame with scaled coordinates & standardised predictors
   pred_df <- .prepare_brms_pred_df(object, newdata)
 
-  # Draw from posterior.  The two padding rows and, on brms < 2.23.0, the
-  # rescaled gp(c = ) hold the GP boundary at the one the model was fitted
-  # with -- see .pin_gp_boundary_rows() -- and the padding columns are dropped
-  # again immediately.  brms >= 2.23.0 reuses the fitted boundary itself.
-  pinned <- .pin_gp_boundary_rows(object, pred_df)
-  if (pinned$c_scale < 1 && utils::packageVersion("brms") < "2.23.0") {
-    held <- .scale_gp_c(model_obj, pinned$c_scale)
-    if (is.null(held))
-      .warn_and_log(paste0("predict.bayesian_fit(): `newdata` widens the GP ",
-                           "boundary and the engine's formula has no gp(c = ) ",
-                           "term to hold it with, so these predictions depend ",
-                           "on which rows share the call."))
-    else model_obj <- held
-  }
-  if (any(pinned$beyond))
-    .warn_and_log(paste0("predict.bayesian_fit(): %d of %d row(s) of `newdata` ",
-                         "lie beyond the GP boundary the model was fitted with ",
-                         "(further than L = %.3g scaled units from the centre ",
-                         "of the training coordinates), where the approximate ",
-                         "GP means nothing; they are returned as NA."),
-                  sum(pinned$beyond), length(pinned$beyond),
-                  object$info$gp_c * object$info$gp_S)
-  draw_fn <- if (type == "epred") brms::posterior_epred else brms::posterior_predict
-  draw_mat <- try(draw_fn(model_obj, newdata = pinned$df), silent = TRUE)
-  if (is.matrix(draw_mat) && pinned$n_pad > 0L &&
-      ncol(draw_mat) == nrow(pinned$df))
-    draw_mat <- draw_mat[, seq_len(ncol(draw_mat) - pinned$n_pad), drop = FALSE]
-  # An ordinal or categorical epred is a draws x rows x categories array; the
-  # padding rows are dropped from it too, so the message below counts the
-  # caller's rows (it said "150 x 7 x 3" for five).
-  if (is.array(draw_mat) && length(dim(draw_mat)) == 3L && pinned$n_pad > 0L &&
-      dim(draw_mat)[2L] == nrow(pinned$df))
-    draw_mat <- draw_mat[, seq_len(dim(draw_mat)[2L] - pinned$n_pad), ,
-                         drop = FALSE]
-  if (is.matrix(draw_mat) && ncol(draw_mat) == length(pinned$beyond))
-    draw_mat[, pinned$beyond] <- NA_real_
+  # Draw from the posterior, with the GP boundary held at the fitted one.
+  draw_mat <- .draw_gp_held(
+    object, pred_df,
+    if (type == "epred") brms::posterior_epred else brms::posterior_predict,
+    "predict.bayesian_fit()", "`newdata`")
 
   # Not a failed draw: an ordinal or categorical family's epred.  Raised, not
   # returned as NA, because no retry will produce one number per row.  The
@@ -2238,7 +2267,11 @@ predict.bayesian_fit <- function(object, newdata = NULL,
 #'
 #' The entry records the \code{n} and a digest of the training data it was
 #' computed from, and is recomputed when either differs, so a copy given
-#' other data does not read the original's values.  It is also tied to the
+#' other data does not read the original's values.  For such a copy the GP
+#' boundary is held at the one the model was fitted with, as \code{predict()}
+#' holds it for \code{newdata}: a row beyond it is \code{NA}, with a warning
+#' when the values are computed (see "Bayesian GP boundary" in
+#' \link{spatial_fit-predict}).  The entry is also tied to the
 #' sampling run: a refit or \code{update()} of the \code{brmsfit} recomputes.
 #' A \code{brmsfit} edited in place is what \code{\link{clear_fitted_cache}()}
 #' is for.  A copy made with \code{fit2 <- fit} shares the environment, so
@@ -2252,10 +2285,11 @@ predict.bayesian_fit <- function(object, newdata = NULL,
 #'   \code{bayesian_fit}.
 #' @param ... Not used.
 #' @return A numeric vector of length \code{object$n}.  For a GWR, \code{NA}
-#'   where the values cannot be read from the engine.  For a Bayesian GP, a
-#'   posterior that cannot be drawn is an error, as is a family with a
-#'   probability per response category (ordinal, categorical), which has no
-#'   single fitted value per row.
+#'   where the values cannot be read from the engine.  For a Bayesian GP,
+#'   \code{NA} for a row beyond the fitted GP boundary, which only a copy given
+#'   other data can hold; a posterior that cannot be drawn is an error, as is
+#'   a family with a probability per response category (ordinal, categorical),
+#'   which has no single fitted value per row.
 #' @seealso \code{\link{residuals}()} on the same fits
 #'   (\link{spatial_fit-residuals}), and \code{\link{model_metrics}()}.
 #' @family fit methods
@@ -2329,7 +2363,18 @@ fitted.bayesian_fit <- function(object, ...) {
   model_obj <- object$engine
   pred_df   <- .prepare_brms_pred_df(object, object$data_sf)
 
-  draws <- try(brms::posterior_epred(model_obj, newdata = pred_df), silent = TRUE)
+  # Rows that span exactly the training coordinates, as the fit's own do,
+  # rebuild the fitted GP boundary without help.  A copy given other data does
+  # not on brms < 2.23.0, which moved every value by up to 2 SD of the
+  # response, so its boundary is held as predict() holds it for newdata.
+  rng  <- object$info$gp_xy_range
+  same <- !is.null(rng) && identical(range(pred_df[["..x"]]), rng$x) &&
+          identical(range(pred_df[["..y"]]), rng$y)
+  draws <- if (same)
+    try(brms::posterior_epred(model_obj, newdata = pred_df), silent = TRUE)
+  else
+    .draw_gp_held(object, pred_df, brms::posterior_epred,
+                  "fitted.bayesian_fit()", "the fit's `data_sf`")
   # An error here is an error: a posterior that cannot be drawn used to come
   # back as all-NA fitted values with nothing said, and summary() and
   # model_metrics() then reported n = 0 as though the data were missing.
