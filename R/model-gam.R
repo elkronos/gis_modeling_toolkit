@@ -605,9 +605,9 @@ predict.gam_fit <- function(object, newdata = NULL,
   newdata <- .empty_unlocated(.xy_if_mixed(newdata))
   newdata <- .replay_crs_assumption(newdata, object$data_sf, "predict.gam_fit")
   newdata <- ensure_projected(newdata, target_crs = .crs_or_null(object$data_sf))
-  lv_chk <- .bayes_unseen_levels(object, newdata)
+  lv_chk  <- .bayes_unseen_levels(object, newdata)
+  newdata <- .blank_unfitted(object, newdata, lv_chk$bad)
   if (any(lv_chk$unseen)) {
-    for (cn in names(lv_chk$bad)) newdata[[cn]][lv_chk$bad[[cn]]] <- NA
     .warn_classed(
       "spatialkit_new_levels",
       paste0("predict.gam_fit(): %d of %d row(s) of `newdata` carry a ",

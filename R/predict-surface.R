@@ -701,7 +701,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
   if (inherits(object, c("gam_fit", "bayesian_fit"))) {
     lv_chk <- .bayes_unseen_levels(object, todo)
     if (any(lv_chk$unseen)) {
-      for (cn in names(lv_chk$bad)) todo[[cn]][lv_chk$bad[[cn]]] <- NA
+      todo <- .blank_unfitted(object, todo, lv_chk$bad)
       .warn_classed(
         "spatialkit_new_levels",
         paste0("predict_surface(): %d of %d location(s) carry a level the ",

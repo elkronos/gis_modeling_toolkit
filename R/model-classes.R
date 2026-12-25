@@ -1801,6 +1801,43 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
 }
 
 
+#' Make the values a model has no level for truly missing
+#'
+#' A factor from \code{addNA()} or \code{factor(exclude = NULL)} has NA among
+#' its levels.  Assigning NA to it stores that level's code, which
+#' \code{complete.cases()} counts as present, so the row cleaning kept the
+#' row: a Bayesian model then gave it the reference level's value, or the NA
+#' level's where the model was fitted with one, under a warning that said NA.
+#' Here the code itself is made NA.  So is that of an NA held as a level, when
+#' the model was fitted without such a level.
+#'
+#' @param object A \code{bayesian_fit} or \code{gam_fit}.
+#' @param newdata The prediction layer.
+#' @param bad As \code{.bayes_unseen_levels()} returns it.
+#' @return \code{newdata}, with those values missing.
+#' @keywords internal
+#' @noRd
+.blank_unfitted <- function(object, newdata, bad) {
+  lv <- .bayes_fit_levels(object)
+  for (cn in intersect(names(lv), names(newdata))) {
+    v   <- newdata[[cn]]
+    out <- if (is.null(bad[[cn]])) rep(FALSE, length(v)) else bad[[cn]]
+    if (is.factor(v) && !anyNA(lv[[cn]]$levels))
+      out <- out | is.na(as.character(v))
+    if (!any(out)) next
+    if (is.factor(v)) {
+      code      <- as.integer(v)
+      code[out] <- NA_integer_
+      v <- structure(code, levels = levels(v), class = class(v))
+    } else {
+      v[out] <- NA
+    }
+    newdata[[cn]] <- v
+  }
+  newdata
+}
+
+
 #' Hold the GP boundary at the value the model was fitted with
 #'
 #' brms 2.17 to 2.22 store \code{Xgp}, \code{dmax} and \code{cmeans} in a fit's
@@ -2135,9 +2172,9 @@ predict.bayesian_fit <- function(object, newdata = NULL,
   # come back NA through the same path as any incomplete row.  They must not
   # reach brms as NA: it predicts the reference level for an NA factor value
   # (1.07 where the row's own level gave 3.11).
-  lv_chk <- .bayes_unseen_levels(object, newdata)
+  lv_chk  <- .bayes_unseen_levels(object, newdata)
+  newdata <- .blank_unfitted(object, newdata, lv_chk$bad)
   if (any(lv_chk$unseen)) {
-    for (cn in names(lv_chk$bad)) newdata[[cn]][lv_chk$bad[[cn]]] <- NA
     .warn_classed(
       "spatialkit_new_levels",
       paste0("predict.bayesian_fit(): %d of %d row(s) of `newdata` carry a ",
