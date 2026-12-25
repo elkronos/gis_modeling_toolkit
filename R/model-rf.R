@@ -513,6 +513,9 @@ fit_rf_model <- function(data_sf, response_var, predictor_vars,
   if (!is.numeric(y))
     stop(sprintf("fit_rf_model(): response '%s' is not numeric.", response_var),
          call. = FALSE)
+  # A one-dimensional array (a column from tapply() or table()) is read by
+  # ranger as a matrix response, and refused with a text about survival data.
+  if (length(dim(y)) == 1L) y <- as.vector(y)
   n_unique <- length(unique(y[is.finite(y)]))
   if (n_unique <= 2L)
     .log_warn(paste0("fit_rf_model(): response '%s' has %d distinct values. A ",
