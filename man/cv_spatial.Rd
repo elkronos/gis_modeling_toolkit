@@ -106,7 +106,10 @@ already has (\code{..row_id}, \code{fold}, \code{y}, \code{yhat}, \code{y_train_
 other element must be named, hold one value, and not reuse a column
 \code{fold_metrics} already has; anything else is an error.  A
 \code{fold_info_fn} that throws on a fold is logged, its columns are \code{NA} for
-that fold, and \code{fold_status$message} says so; the fold is kept.}
+that fold, and \code{fold_status$message} says so; the fold is kept.  A column
+whose type differs from fold to fold (a string on one, a number on the
+next) is returned as character, with a warning of class
+\code{spatialkit_fold_info_types}.}
 
 \item{p}{Number of predictors for the per-fold adjusted
 \eqn{R^2}{R^2}, or \code{NULL} to skip it.  It applies only to models with

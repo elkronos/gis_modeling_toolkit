@@ -1416,6 +1416,46 @@
 }
 
 
+#' Give a column that a \code{fold_info_fn} returned one type over the folds
+#'
+#' A callback can return \code{"none"} on one fold and \code{0.5} on the
+#' next.  \code{dplyr::bind_rows()} refuses to stack them, which lost the
+#' whole cross-validation after every fold had been fitted, with an error
+#' that named neither the callback nor the argument.  Such a column is made
+#' character in every fold, with a warning.
+#'
+#' @param rows The folds' data frames, to be bound by the caller.
+#' @param what What the column is, for the message.
+#' @return \code{rows}, each with the clashing columns as character.
+#' @keywords internal
+#' @noRd
+.cv_one_type_per_column <- function(rows, what) {
+  binds <- function(x)
+    !inherits(try(dplyr::bind_rows(x), silent = TRUE), "try-error")
+  if (length(rows) < 2L || binds(rows)) return(rows)
+  cols  <- unique(unlist(lapply(rows, names), use.names = FALSE))
+  clash <- cols[!vapply(cols, function(cn) binds(lapply(rows, function(r)
+    r[intersect(cn, names(r))])), logical(1))]
+  if (!length(clash)) return(rows)
+  as_text <- function(v) {
+    # A matrix or data frame column: one string per row.
+    if (length(dim(v)) == 2L) return(do.call(paste, unname(as.list(as.data.frame(v)))))
+    as.character(v)
+  }
+  .warn_classed(
+    "spatialkit_fold_info_types",
+    paste0("cross-validation: `fold_info_fn` returned a different type of %s ",
+           "%s from fold to fold, so it is returned as character. Return one ",
+           "type on every fold (NA where there is no value)."),
+    what, paste(sQuote(clash, FALSE), collapse = ", "),
+    data = list(columns = clash))
+  lapply(rows, function(r) {
+    for (cn in intersect(clash, names(r))) r[[cn]] <- as_text(r[[cn]])
+    r
+  })
+}
+
+
 #' Validate what a \code{fold_info_fn} returned, before it is written
 #'
 #' Every element (\code{..per_row} already removed) becomes one cell of the
@@ -1768,6 +1808,10 @@
 
   pred_rows  <- .cv_centred_columns(lapply(results, `[[`, "pred_row"))
   fold_stats <- lapply(results, `[[`, "fold_stat")
+  if (!is.null(fold_info_fn)) {
+    pred_rows  <- .cv_one_type_per_column(pred_rows, "`..per_row` column")
+    fold_stats <- .cv_one_type_per_column(fold_stats, "value")
+  }
 
   list(pred_rows = pred_rows, fold_stats = fold_stats,
        fit_errors = as.character(fit_errors), fold_status = fold_status)
@@ -9966,7 +10010,10 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
 #'   other element must be named, hold one value, and not reuse a column
 #'   `fold_metrics` already has; anything else is an error.  A
 #'   `fold_info_fn` that throws on a fold is logged, its columns are `NA` for
-#'   that fold, and `fold_status$message` says so; the fold is kept.
+#'   that fold, and `fold_status$message` says so; the fold is kept.  A column
+#'   whose type differs from fold to fold (a string on one, a number on the
+#'   next) is returned as character, with a warning of class
+#'   `spatialkit_fold_info_types`.
 #' @param p Number of predictors for the per-fold adjusted
 #'   \eqn{R^2}{R^2}, or `NULL` to skip it.  It applies only to models with
 #'   one global parameter count; pass `NULL` for models with spatially

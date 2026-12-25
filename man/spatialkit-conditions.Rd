@@ -162,6 +162,10 @@ blocks.
 Raised by \code{\link[=make_folds]{make_folds()}} too, for an argument its \code{method} does not
 read, such as \code{block_size} or \code{group_var} with the default
 \code{"random_kfold"}: name the \code{method} that reads it.
+\item \code{spatialkit_fold_info_types}. Raised by \code{\link[=cv_spatial]{cv_spatial()}}. The
+\code{fold_info_fn} returned a value or a \code{..per_row} column of a different
+type from fold to fold, so the column is returned as character. Return
+one type on every fold. Fields: \code{columns}.
 \item \code{spatialkit_fold_test_repeated}. Raised by every \verb{cv_*()} function,
 \code{\link[=compare_models_cv]{compare_models_cv()}} and \code{\link[=fold_separation]{fold_separation()}}. A supplied fold names a
 row more than once in \code{test}; the row is held out and scored once.

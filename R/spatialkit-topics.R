@@ -319,6 +319,10 @@ NULL
 #'   Raised by [make_folds()] too, for an argument its `method` does not
 #'   read, such as `block_size` or `group_var` with the default
 #'   `"random_kfold"`: name the `method` that reads it.
+#' * `spatialkit_fold_info_types`. Raised by [cv_spatial()]. The
+#'   `fold_info_fn` returned a value or a `..per_row` column of a different
+#'   type from fold to fold, so the column is returned as character. Return
+#'   one type on every fold. Fields: `columns`.
 #' * `spatialkit_fold_test_repeated`. Raised by every `cv_*()` function,
 #'   [compare_models_cv()] and [fold_separation()]. A supplied fold names a
 #'   row more than once in `test`; the row is held out and scored once.
