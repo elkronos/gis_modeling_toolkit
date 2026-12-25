@@ -2040,6 +2040,7 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
   levels_given <- !is.null(levels)
   if (!inherits(data_sf, "sf"))
     stop("resolution_profile(): `data_sf` must be an sf object.", call. = FALSE)
+  data_sf <- .int64_to_double(data_sf, c(response_var, predictor_vars))
   if (!is.logical(range_floor) || length(range_floor) != 1L || is.na(range_floor))
     stop("resolution_profile(): `range_floor` must be TRUE or FALSE.", call. = FALSE)
   if (!is.numeric(min_cell_n) || length(min_cell_n) != 1L || !is.finite(min_cell_n) ||

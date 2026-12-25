@@ -894,6 +894,10 @@ cell_values_at <- function(newdata, values, points, response_var, id_col = "poly
     stop(sprintf(paste0("cell_values_at(): `values` has no ID column '%s', the ID column ",
                         "of `points`; it must be the summarize_by_cell() result for ",
                         "`points`."), id_col), call. = FALSE)
+  points <- .int64_ids(.int64_to_double(points, response_var), id_col)
+  rows   <- .int64_ids(.int64_to_double(rows, response_var), id_col)
+  values <- .int64_ids(.int64_to_double(values, setdiff(names(values), id_col)), id_col)
+  seeds  <- .int64_ids(seeds, id_col)
   # The frame returned names its first column after the ID column, so that
   # name cannot be another column's.
   reserved <- c("value", "estimate", "obs_lo", "obs_hi", "filled", "filled_from",

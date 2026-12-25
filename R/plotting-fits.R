@@ -729,6 +729,8 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
          "(with `assignment`, `method` and `k`).", call. = FALSE)
   if (!inherits(points_sf, "sf"))
     stop("plot_folds(): `points_sf` must be an sf object.", call. = FALSE)
+  points_sf <- .int64_row_ids(points_sf)
+  folds     <- .int64_row_ids(folds)
 
   asg <- folds$assignment
   if (!all(c("row_id", "fold") %in% names(asg)))

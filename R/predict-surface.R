@@ -506,6 +506,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     if (nrow(grid) == 0L)
       stop("predict_surface(): `grid` has no rows; there is nothing to ",
            "predict onto.", call. = FALSE)
+    grid <- .int64_to_double(grid, object$predictor_vars)
     # The same replay `covariates` gets, and for exactly the same reason: a
     # CRS-less grid whose OWN bounding box does not trip the lon/lat heuristic
     # had the fit's projected CRS stamped onto raw degrees, landing 5,300 km
@@ -599,7 +600,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     else .transform_or_stamp(bnd, target_crs, what = "boundary",
                              caller = "predict_surface", points = train)
     keep <- lengths(sf::st_intersects(grid_xy(), bnd)) > 0L
-    grid <- grid[keep, , drop = FALSE]
+    grid <- .int64_restore(grid[keep, , drop = FALSE], grid, which(keep))
     if (nrow(grid) == 0L)
       stop("predict_surface(): no grid points fall inside `boundary`.",
            call. = FALSE)
@@ -636,6 +637,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     # move, which can bring it back finite, where it was taken as the nearest
     # feature of the grid points around it.  An empty row is never the
     # nearest feature.
+    covariates <- .int64_to_double(covariates, missing_preds)
     covariates <- .replay_crs_assumption(
       .empty_unlocated(.xy_if_mixed_or_m(covariates)), train,
       "predict_surface", "covariates")

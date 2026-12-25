@@ -200,6 +200,9 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
   # The extent the ladder is built over, in the CRS the folds will use.
   # Stamped before preparation, so that the folds name rows of `data_sf`.
   if (!("..row_id" %in% names(data_sf))) data_sf$..row_id <- seq_len(nrow(data_sf))
+  # Read as prep_model_data() reads them for the folds; the probe taken of
+  # `data_sf` below has to hold the same IDs.
+  data_sf <- .int64_row_ids(data_sf)
   .check_row_ids(data_sf$..row_id, "cv_block_size_sweep")
   # `boundary` and `pointize` for cv_spatial() shape the folds as well: rows
   # are placed at the points it fits them at, and the blocks are laid over

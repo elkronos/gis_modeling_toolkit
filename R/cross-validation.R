@@ -3775,6 +3775,7 @@ estimate_sac_range <- function(points_sf, response_var,
   }
   if (!inherits(points_sf, "sf"))
     stop("estimate_sac_range(): `points_sf` must be an sf object.", call. = FALSE)
+  points_sf <- .int64_to_double(points_sf, c(response_var, predictor_vars))
   # MULTIPOINT must be coerced too, not merely admitted: st_coordinates()
   # returns one row per VERTEX, so any multi-vertex feature makes xy[i, ] a
   # different feature than row i, and every fold below misaligns silently.
@@ -5965,6 +5966,8 @@ make_folds <- function(points_sf, k,
   on.exit(cleanup(), add = TRUE)
 
   if (!inherits(points_sf, "sf")) stop("make_folds(): `points_sf` must be an sf object.")
+  points_sf <- .int64_ids(
+    .int64_to_double(points_sf, c(response_var, predictor_vars)), group_var)
   # Guard zero rows here rather than letting each method fail in its own way:
   # block_kfold reaches sf::st_bbox(), which returns all-NA for an empty layer
   # and makes st_as_sfc() abort with an opaque "!anyNA(x) is not TRUE".
@@ -9060,7 +9063,8 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
                   what = "a single number of nearest neighbours when adaptive = TRUE")
 
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
-  folds <- .folds_from_labels(folds, data_sf, "cv_gwr")
+  data_sf <- .int64_row_ids(data_sf)
+  folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "cv_gwr")
   boundary <- .cv_boundary_crs(boundary, "cv_gwr")
   dat_sf <- prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize)
   if (!("..row_id" %in% names(dat_sf)))
@@ -9360,7 +9364,8 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
   cov_lv  <- .check_coverage_levels(coverage_levels)
 
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
-  folds <- .folds_from_labels(folds, data_sf, "cv_bayes")
+  data_sf <- .int64_row_ids(data_sf)
+  folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "cv_bayes")
   boundary <- .cv_boundary_crs(boundary, "cv_bayes")
   dat_sf <- prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize)
   if (!("..row_id" %in% names(dat_sf)))
@@ -9964,7 +9969,8 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
   metrics <- .check_metrics_fn(metrics, .caller)
 
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
-  folds <- .folds_from_labels(folds, data_sf, .caller)
+  data_sf <- .int64_row_ids(data_sf)
+  folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, .caller)
   boundary <- .cv_boundary_crs(boundary, .caller)
   # A `fit_fn` that calls one of the package's fitters prepares each fold's
   # training rows again, and a response too far from zero for doubles to

@@ -358,6 +358,11 @@ kriging_adequacy <- function(assigned_points_sf, response_var, cells_sf,
       !(response_var %in% names(assigned_points_sf)))
     stop("kriging_adequacy(): `response_var` must name a column of `assigned_points_sf`.",
          call. = FALSE)
+  id_named <- .cells_id_candidates(id_col)
+  assigned_points_sf <- .int64_ids(
+    .int64_to_double(assigned_points_sf, response_var), id_named)
+  cells_sf <- .int64_ids(cells_sf, id_named)
+  folds    <- .int64_row_ids(folds)
   # The response's type, before anything converts it.  as.numeric() under
   # suppressWarnings() used to be the first thing done to the column, so a
   # factor was kriged on its level codes (and its plain means were means of

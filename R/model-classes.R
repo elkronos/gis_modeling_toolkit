@@ -265,6 +265,7 @@ new_spatial_fit <- function(subclass, engine, formula, response_var,
            "(such as its coordinates) a name that is not a column of `data_sf`.",
            call. = FALSE)
   }
+  data_sf <- .int64_to_double(data_sf, c(response_var, predictor_vars))
   # `info` is a list the methods read extras from and the cache is added to:
   # a data.frame stopped below with "replacement has 0 rows", and a vector
   # was coerced to a list with a warning.  NULL is no extras.
@@ -1094,6 +1095,9 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
            object$response_var,
            "' to compute evaluation metrics. predict() can be used without it.",
            call. = FALSE)
+    # The predictors too: the predict() method of a new_spatial_fit() backend
+    # is the caller's own.
+    newdata <- .int64_to_double(newdata, c(object$response_var, object$predictor_vars))
     sp <- .scored_one_per_row(object, newdata, list(...))
     y_obs <- sf::st_drop_geometry(newdata)[[object$response_var]]
   }
@@ -1460,7 +1464,7 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
     # which the fit does not keep; the training rows are predicted afresh.
     newdata <- object$data_sf
   }
-  .check_predict_newdata(newdata, object, "predict.gwr_fit")
+  newdata <- .check_predict_newdata(newdata, object, "predict.gwr_fit")
 
   if (!requireNamespace("sp", quietly = TRUE))
     stop("predict.gwr_fit(): package 'sp' is required.", call. = FALSE)
@@ -2020,7 +2024,7 @@ predict.bayesian_fit <- function(object, newdata = NULL,
   # ---- Early validation: the shared newdata contract ----
   # Done BEFORE the brms availability check: this is a structural check on
   # newdata that needs no backend, and it gives the most informative error.
-  .check_predict_newdata(newdata, object, "predict.bayesian_fit")
+  newdata <- .check_predict_newdata(newdata, object, "predict.bayesian_fit")
 
   if (!requireNamespace("brms", quietly = TRUE))
     stop("predict.bayesian_fit(): package 'brms' is required.", call. = FALSE)
@@ -2767,7 +2771,8 @@ coef.bayesian_fit <- function(object, ...) {
 #' @param newdata Whatever the caller passed.
 #' @param object The \code{spatial_fit}.
 #' @param caller The method name for the message.
-#' @return \code{newdata}, invisibly.
+#' @return \code{newdata}, with its predictors of class \code{integer64} as
+#'   doubles (\code{.int64_to_double()}).
 #' @keywords internal
 #' @noRd
 .check_predict_newdata <- function(newdata, object, caller) {
@@ -2788,6 +2793,7 @@ coef.bayesian_fit <- function(object, ...) {
   if (length(miss))
     stop(caller, "(): `newdata` is missing predictor column(s) ",
          paste(sQuote(miss), collapse = ", "), ".", call. = FALSE)
+  newdata <- .int64_to_double(newdata, pv)
   # Type agreement with the training data.  A CSV round-trip that turned a
   # numeric predictor into character must be named, not silently coerced or
   # passed on to a backend that fails for its own reasons.
@@ -2832,7 +2838,7 @@ coef.bayesian_fit <- function(object, ...) {
              call. = FALSE)
     }
   }
-  invisible(newdata)
+  newdata
 }
 
 

@@ -355,6 +355,7 @@ assign_features_to_polygons <- function(
   }
   if (nrow(polygons_sf) == 0L)
     stop("assign_features_to_polygons(): `polygons_sf` has zero rows.")
+  polygons_sf <- .int64_ids(polygons_sf)
   tie_break <- match.arg(tie_break)
   # The record of how the cells' count was set, when they carry one: copied
   # onto the assigned rows, where summarize_by_cell() looks for it first.
@@ -921,17 +922,17 @@ assign_features_to_polygons <- function(
   # does it.  The join ran on copies of the geometry (moved into the
   # polygons' CRS, repaired); hand back the one the caller passed, in the CRS
   # it arrived in, rather than a transform round trip of it.
-  at  <- joined[["..pre_join_row_id"]]
+  row_in <- joined[["..pre_join_row_id"]]
   ids <- sf::st_drop_geometry(joined)[polygon_id_col]
   f_geom_col <- attr(f_attrs, "sf_column")
   if (inherits(f_attrs, "tbl_df")) {
-    joined <- dplyr::bind_cols(f_attrs[at, ], ids)
+    joined <- dplyr::bind_cols(f_attrs[row_in, ], ids)
   } else {
     rows_as <- attr(joined, "row.names")
-    joined  <- cbind(as.data.frame(f_attrs)[at, , drop = FALSE], ids)
+    joined  <- cbind(as.data.frame(f_attrs)[row_in, , drop = FALSE], ids)
     attr(joined, "row.names") <- rows_as
   }
-  joined <- sf::st_set_geometry(sf::st_sf(joined, sf_column_name = f_geom_col), f_geom[at])
+  joined <- sf::st_set_geometry(sf::st_sf(joined, sf_column_name = f_geom_col), f_geom[row_in])
   if (length(unresolved_rows))
     .warn_classed("spatialkit_ties_unresolved",
                   paste0("assign_features_to_polygons(): %d of %d feature(s) match two or ",
@@ -1008,8 +1009,10 @@ assign_features_to_polygons <- function(
                                         .unlocated_what(features_ll)) else "")
 
   if (!keep_unassigned) {
+    row_in <- row_in[!is.na(joined[[polygon_id_col]])]
     joined <- joined[!is.na(joined[[polygon_id_col]]), , drop = FALSE]
   }
+  joined <- .int64_restore(joined, features_sf, row_in, skip = polygon_id_col)
 
   # Stamped and classed: the record names row positions, so it must not
   # survive a subset that renumbers or removes them.
@@ -3368,6 +3371,10 @@ summarize_by_cell <- function(assigned_points_sf,
   if (!is.null(predictor_vars) && !is.character(predictor_vars))
     stop("summarize_by_cell(): `predictor_vars` must be a character vector of ",
          "column names, or NULL.", call. = FALSE)
+  id_named <- .cells_id_candidates(id_col)
+  assigned_points_sf <- .int64_ids(
+    .int64_to_double(assigned_points_sf, c(response_var, predictor_vars)), id_named)
+  cells_sf <- .int64_ids(cells_sf, id_named)
   # Whether the caller asked for a design effect at all.  Only then does the
   # result carry the per-row `deff_applied` column, so a call at the default
   # deff = 1 gains no column for it.

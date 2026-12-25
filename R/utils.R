@@ -223,6 +223,168 @@
 }
 
 
+#' Turn 64-bit integer columns into doubles
+#'
+#' A column of class \code{integer64} (bit64; arrow, DBI and
+#' \code{data.table::fread()} return it) keeps its integers in the eight bytes
+#' of a double, and \code{is.numeric()} is \code{TRUE} for it.  Whatever drops
+#' the class (\code{as.matrix()}, \code{model.matrix()}, C code, and without
+#' bit64 loaded even \code{as.numeric()} and a row subset) then reads those
+#' bytes as a double: 5 is 2.5e-323, a negative number NaN and NA is 0.  Each
+#' exported function that reads variables converts them here before it does
+#' anything else with the rows.  A value beyond 2^53 is rounded to the nearest
+#' double.
+#'
+#' \code{..row_id} is an ID and not a variable, so it is read as one
+#' (\code{.int64_row_ids()}), named or not: what is matched against the IDs in a set
+#' of folds has to be read the same way in every function.
+#'
+#' @param x A data frame or sf object; anything else is returned as it came.
+#' @param cols Names of the columns to convert.  Names \code{x} does not have
+#'   are skipped, and so is a \code{cols} that is no character vector: the
+#'   callers' own checks speak of those.
+#' @return \code{x}.
+#' @keywords internal
+#' @noRd
+.int64_to_double <- function(x, cols) {
+  if (!is.data.frame(x)) return(x)
+  if (!is.character(cols)) cols <- character(0)
+  for (cn in setdiff(intersect(cols, names(x)), "..row_id"))
+    if (inherits(x[[cn]], "integer64")) x[[cn]] <- .decode_int64(x[[cn]])
+  .int64_row_ids(x)
+}
+
+
+#' Read 64-bit integer IDs and labels where bit64 is not loaded
+#'
+#' With bit64 loaded its methods subset, compare and print an ID as it is, and
+#' the column keeps its class.  Without them negative IDs are one group (each
+#' is NaN) and the IDs returned are the raw bytes.  They are read here as
+#' doubles when every one is exact as a double, and otherwise as text in full,
+#' so that no two IDs become one.
+#'
+#' @param x A data frame or sf object; anything else is returned as it came.
+#' @param cols Names of the columns to read.  Names \code{x} does not have
+#'   are skipped.
+#' @return \code{x}.
+#' @keywords internal
+#' @noRd
+.int64_ids <- function(x, cols = names(x)) {
+  if (isNamespaceLoaded("bit64") || !is.data.frame(x) || !is.character(cols))
+    return(x)
+  for (cn in intersect(cols, names(x))) x[[cn]] <- .int64_exact(x[[cn]])
+  x
+}
+
+
+#' Read the row IDs of a layer, or of a set of folds, that are integer64
+#'
+#' Row IDs are matched between the two, and either can hold plain numbers, so
+#' both are read as doubles with bit64 loaded too: \code{match()} compares
+#' "100000" with "1e+05", and \code{anyDuplicated()}, for which bit64 has no
+#' method, takes two negative IDs for one.
+#'
+#' @param x A data frame or sf object, whose \code{..row_id} is read, or
+#'   whatever the caller was given as \code{folds}.
+#' @return \code{x}.
+#' @keywords internal
+#' @noRd
+.int64_row_ids <- function(x) {
+  if (is.data.frame(x)) {
+    # `row_id` is the column of a make_folds() assignment table.
+    for (cn in intersect(c("..row_id", if (!inherits(x, "sf")) "row_id"), names(x)))
+      x[[cn]] <- .int64_exact(x[[cn]])
+    x
+  } else if (is.list(x) && !is.object(x)) {
+    x[] <- lapply(x, .int64_row_ids)
+    x
+  } else {
+    .int64_exact(x)
+  }
+}
+
+
+#' An integer64 vector as doubles, when that loses no digit
+#'
+#' @param v Any vector.
+#' @return \code{v} as it came when it is not \code{integer64}; otherwise
+#'   doubles, or, when a value is not exact as one, \code{v} with bit64
+#'   loaded and every digit as text without.
+#' @keywords internal
+#' @noRd
+.int64_exact <- function(v) {
+  if (!inherits(v, "integer64")) return(v)
+  out <- .decode_int64(v)
+  if (!any(abs(out) >= 2^53, na.rm = TRUE)) out
+  else if (isNamespaceLoaded("bit64")) v
+  else .decode_int64(v, text = TRUE)
+}
+
+
+#' Give the integer64 columns of a row subset their class back
+#'
+#' For the functions that return the caller's rows with columns they do not
+#' read.  Without bit64 loaded a row subset leaves such a column as the raw
+#' bytes with no class, which nothing after it can tell from a double.
+#'
+#' @param out Rows \code{rows} of \code{x}, after any number of subsets.
+#' @param x The rows as given.
+#' @param rows Integer row numbers in \code{x}, one per row of \code{out}.
+#' @param skip Names of columns of \code{out} that are not those of \code{x}.
+#' @return \code{out}.
+#' @keywords internal
+#' @noRd
+.int64_restore <- function(out, x, rows, skip = character(0)) {
+  for (cn in setdiff(intersect(names(out), names(x)), skip)) {
+    v <- x[[cn]]
+    if (!inherits(v, "integer64") || inherits(out[[cn]], "integer64")) next
+    bytes <- unclass(v)
+    bytes <- if (is.matrix(bytes)) bytes[rows, , drop = FALSE] else bytes[rows]
+    out[[cn]] <- structure(bytes, class = oldClass(v))
+  }
+  out
+}
+
+
+#' The numbers in an integer64 vector, read from its bytes without bit64
+#'
+#' @param text Return every digit as text, in place of the nearest double.
+#' @keywords internal
+#' @noRd
+.decode_int64 <- function(v, text = FALSE) {
+  half <- matrix(readBin(writeBin(as.vector(unclass(v)), raw()), "integer",
+                         n = 2L * length(v), size = 4L), nrow = 2L)
+  little <- identical(.Platform$endian, "little")
+  hi <- as.numeric(half[if (little) 2L else 1L, ])
+  lo <- as.numeric(half[if (little) 1L else 2L, ])
+  # The bit pattern of -2^31 is R's NA_integer_, and the low half has no sign.
+  hi[is.na(hi)] <- -2^31
+  lo[is.na(lo)] <- -2^31
+  lo[lo < 0]    <- lo[lo < 0] + 2^32
+  out <- hi * 2^32 + lo
+  # bit64's NA is the smallest integer.  Without bit64 loaded, x[i] <- NA puts
+  # the bytes of R's own NA_real_ in (quiet or not), a number above 9.2e18.
+  no_value <- (hi == -2^31 & lo == 0) |
+    (hi %in% c(0x7FF00000, 0x7FF80000) & lo == 1954)
+  if (text) {
+    # The magnitude in two halves again, divided by 10^6 one half at a time:
+    # no step passes 2^53.
+    neg  <- hi < 0
+    borrow <- neg & lo > 0
+    hi[neg]    <- -hi[neg] - borrow[neg]
+    lo[borrow] <- 2^32 - lo[borrow]
+    low  <- (hi %% 1e6) * 2^32 + lo
+    high <- (hi %/% 1e6) * 2^32 + low %/% 1e6
+    out  <- paste0(ifelse(neg, "-", ""),
+                   ifelse(high > 0, sprintf("%.0f%06.0f", high, low %% 1e6),
+                          sprintf("%.0f", low %% 1e6)))
+  }
+  out[no_value] <- NA
+  dim(out) <- dim(v)
+  out
+}
+
+
 # The one place the package hands a line to logger.  Every helper formats its
 # message with sprintf() first, so it is marked skip_formatter(): no formatter
 # on any index -- including one logger copied into this namespace from a

@@ -345,11 +345,13 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
     stop(sprintf("model_outcomes(): model \"%s\" needs package '%s'.", m,
                  c(GAM = "mgcv", RF = "ranger", GWR = "sp", Bayesian = "brms")[[m]]),
          call. = FALSE)
+  data_sf <- .int64_to_double(
+    data_sf, unique(c(resps, unlist(lapply(tasks, `[[`, "predictor_vars")))))
 
   if (!("..row_id" %in% names(data_sf))) data_sf$..row_id <- seq_len(nrow(data_sf))
   .check_row_ids(data_sf$..row_id, "model_outcomes")
   if (cv && !is.null(folds)) {
-    folds <- .folds_from_labels(folds, data_sf, "model_outcomes")
+    folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "model_outcomes")
     .check_fold_probe(folds, data_sf, "model_outcomes")
     .warn_fold_args_ignored(folds, block_size, FALSE, "model_outcomes")
   }

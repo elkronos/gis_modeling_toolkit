@@ -1017,7 +1017,7 @@ predict.rf_fit <- function(object, newdata = NULL, ...) {
                        c("object", "data", "..."))
   .check_dots(list(...), "predict.rf_fit", allowed = ranger_ok)
   if (is.null(newdata)) return(fitted(object))
-  .check_predict_newdata(newdata, object, "predict.rf_fit")
+  newdata <- .check_predict_newdata(newdata, object, "predict.rf_fit")
 
   n_orig  <- nrow(newdata)
   # newdata is read in x and y when it mixes XY and XYZ (or XYM) geometries:

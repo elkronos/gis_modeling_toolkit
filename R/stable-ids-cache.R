@@ -157,6 +157,7 @@ ensure_stable_poly_id <- function(polygons_sf,
       paste(sprintf("%s: %d", names(dropped), as.integer(dropped)), collapse = ", ")
     )
   }
+  given       <- polygons_sf
   polygons_sf <- polygons_sf[keep, , drop = FALSE]
   if (nrow(polygons_sf) == 0L)
     stop("ensure_stable_poly_id(): no polygon rows found.")
@@ -467,7 +468,7 @@ ensure_stable_poly_id <- function(polygons_sf,
                  signif(area, 9L), idx0)
   }
 
-  out <- polygons_sf[ord, , drop = FALSE]
+  out <- .int64_restore(polygons_sf[ord, , drop = FALSE], given, which(keep)[ord])
   out[[id_col]] <- seq_len(nrow(out))
   out
 }

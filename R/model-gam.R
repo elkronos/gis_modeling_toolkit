@@ -595,7 +595,7 @@ predict.gam_fit <- function(object, newdata = NULL,
     if (type == "response" && !se.fit) return(fitted(object))
     newdata <- object$data_sf
   }
-  .check_predict_newdata(newdata, object, "predict.gam_fit")
+  newdata <- .check_predict_newdata(newdata, object, "predict.gam_fit")
 
   # The steps of predict.bayesian_fit(), for the reasons given there: the
   # layer is read in x and y, rows without a location are emptied before the

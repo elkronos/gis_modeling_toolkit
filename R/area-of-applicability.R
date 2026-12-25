@@ -107,6 +107,8 @@
                    side[[2L]], paste(sQuote(missing_v), collapse = ", ")),
            call. = FALSE)
   }
+  tr <- .int64_to_double(tr, vars)
+  nw <- .int64_to_double(nw, vars)
   is_cat   <- vapply(tr[, vars, drop = FALSE], .aoa_is_categorical, logical(1))
   cat_vars <- vars[is_cat]
   num_vars <- vars[!is_cat]
@@ -1673,6 +1675,8 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
   if (is.null(nrow(train_sf)) || nrow(train_sf) < 2L)
     stop("area_of_applicability(): at least two training rows are needed to ",
          "define a reference distance.", call. = FALSE)
+  train_sf <- .int64_row_ids(train_sf)
+  folds    <- .int64_row_ids(folds)
 
   predictor_vars <- unique(as.character(predictor_vars))
   if (length(predictor_vars) == 0L)

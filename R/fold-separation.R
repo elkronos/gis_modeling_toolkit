@@ -197,6 +197,8 @@
 fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL) {
   if (!inherits(data_sf, "sf"))
     stop("fold_separation(): `data_sf` must be an sf object.", call. = FALSE)
+  data_sf <- .int64_row_ids(data_sf)
+  folds   <- .int64_row_ids(folds)
   splits <- if (is.list(folds) && !is.null(folds$folds)) folds$folds else folds
   if (!is.list(splits) || !length(splits) ||
       !all(vapply(splits, function(s) is.list(s) && !is.null(s$test), logical(1))))

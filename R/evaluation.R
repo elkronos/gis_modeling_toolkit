@@ -1695,6 +1695,8 @@ evaluate_insample <- function(fits, newdata = NULL, ...) {
     return(!all(vapply(rs[-1L], .same_rowset_xy, logical(1), rs[[1L]])))
   }
   if (!isTRUE(n < nrow(newdata))) return(FALSE)
+  newdata <- .int64_to_double(
+    newdata, unlist(lapply(fits, function(f) c(f$response_var, f$predictor_vars))))
   d <- sf::st_drop_geometry(newdata)
   scored <- lapply(fits, function(f) tryCatch({
     y <- suppressWarnings(as.numeric(d[[f$response_var]]))
@@ -2324,6 +2326,8 @@ compare_models_cv <- function(
   }
   if (length(models) == 0L) stop("compare_models_cv(): no viable models.")
 
+  data_sf <- .int64_row_ids(data_sf)
+  folds   <- .int64_row_ids(folds)
   if (!("..row_id" %in% names(data_sf)))
     data_sf$`..row_id` <- seq_len(nrow(data_sf))
 

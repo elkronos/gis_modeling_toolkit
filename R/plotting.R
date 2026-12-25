@@ -187,6 +187,10 @@ plot_tessellation_map <- function(tessellation_sf,
       stop("plot_tessellation_map(): all layers must be sf/sfc when provided.")
     x
   }
+  # Where `label_col` is not given, the labels are one of these ID columns.
+  id_candidates <- c("poly_id", "polygon_id", "id", "cell_id", "grid_id")
+  tessellation_sf <- .int64_ids(.int64_to_double(tessellation_sf, fill_col),
+                                c(label_col, id_candidates))
   # A row with a coordinate that is not finite or lies beyond 1e150
   # (.unlocated_features()) has no location, and is left out of its layer,
   # read as given before any move and left out after it, with one warning
@@ -294,12 +298,12 @@ plot_tessellation_map <- function(tessellation_sf,
 
   # Labels
   if (isTRUE(labels)) {
-    # The ID columns in the order assign_features_to_polygons() reads a
-    # polygon layer's IDs, so a layer that carries two of them is labelled
-    # by the one its summary was keyed on: Voronoi and triangle cells carry
-    # cell_id, grids poly_id and cell_id, and summarize_by_cell() output
-    # poly_id (or the `id_col` it was given).
-    id_candidates <- c("poly_id", "polygon_id", "id", "cell_id", "grid_id")
+    # `id_candidates` holds the ID columns in the order
+    # assign_features_to_polygons() reads a polygon layer's IDs, so a layer
+    # that carries two of them is labelled by the one its summary was keyed
+    # on: Voronoi and triangle cells carry cell_id, grids poly_id and
+    # cell_id, and summarize_by_cell() output poly_id (or the `id_col` it was
+    # given).
     if (is.null(label_col))
       label_col <- id_candidates[id_candidates %in% names(tess)][1L]
     if (is.na(label_col)) {

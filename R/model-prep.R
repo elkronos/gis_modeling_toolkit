@@ -28,6 +28,15 @@
 #' A small planar survey inside the lon/lat envelope is read as degrees, so
 #' set the CRS on \code{data_sf} if the data are planar.
 #'
+#' A response or predictor of class \code{integer64} (bit64; \pkg{arrow},
+#' database drivers and \code{data.table::fread()} return it) comes back as
+#' double, here and in every function that reads such a column, whether or not
+#' bit64 is loaded.  Its \code{NA} stays \code{NA}, and a value beyond
+#' \eqn{2^{53}} is rounded to the nearest double.
+#' The other columns, row IDs among them, are read the same way where the
+#' class would be lost: a whole number a double cannot hold exactly is then
+#' returned as text.
+#'
 #' The response may not appear in \code{predictor_vars}.  Using it as its own
 #' predictor is leakage no backend catches (an out-of-bag \eqn{R^2} near 1 in
 #' the random forest, a silently reduced design matrix in GWR, duplicated
@@ -218,6 +227,9 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
   if (length(miss))
     stop("prep_model_data(): missing required column(s): ",
          paste(miss, collapse = ", "), call. = FALSE)
+  # The other columns are read as IDs are: the rows are subset here and in
+  # every cross-validation, and a `fit_fn` can use such a column.
+  data_sf <- .int64_ids(.int64_to_double(data_sf, req_cols))
   # setdiff(names(x), "y") names the geometry column too, and a column that
   # holds a list is no variable; both stopped below with base R's message.
   geom_col <- attr(data_sf, "sf_column")
