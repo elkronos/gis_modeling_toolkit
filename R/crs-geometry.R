@@ -1479,7 +1479,9 @@
   tryCatch({
     if (is.null(crs)) crs <- sf::st_crs(x)
     if (is.na(crs) || is.na(sf::st_crs(x))) return(NA_real_)
-    g <- sf::st_geometry(x)
+    # In x and y: GEOS refuses the planar area of a polygon that carries M,
+    # so a layer of such polygons measured NA.
+    g <- .xy_if_mixed_or_m(sf::st_geometry(x))
     g <- g[!sf::st_is_empty(g)]
     if (!length(g)) return(NA_real_)
     types <- as.character(sf::st_geometry_type(g, by_geometry = TRUE))
