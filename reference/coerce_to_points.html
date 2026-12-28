@@ -95,7 +95,9 @@ of <code><a href="ensure_projected.html">ensure_projected()</a></code> takes its
 projection reads them as EPSG:4326 (with a warning), and the midpoints
 returned are geodesic ones brought back to the input's numbers, not
 planar midpoints.  Set the CRS, or pass <code>tmp_project = FALSE</code>, for
-planar data.</p></dd>
+planar data.  The test reads all of <code>x</code>, and is not run on a layer whose
+<code>crs_assumed</code> attribute is <code>"none"</code> (see <code><a href="ensure_projected.html">ensure_projected()</a></code>), which
+is read as planar in every mode.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -221,6 +223,12 @@ and y, and its points come back in XY with a warning of class
 dimension, XY or XYZ throughout, is read as it is, and so is a layer
 whose only geometries of another dimension than the first are empty and
 not points.</p>
+<p>The points of one layer have one dimension, with one exception, for M,
+given at the end of this section.  In a layer XYZ
+throughout, a POINT kept under <code>"auto"</code> and the midpoint of a line have a
+Z, and the points of polygons, multipoints and collections are XY.  When
+<code>x</code> gives points of both kinds, they all come back in XY, with a warning
+of the same class whose <code>rows</code> are the rows whose point had a Z.</p>
 <p>GEOS does not read M coordinates.  When the mode reduces a geometry that
 carries M (XYM or XYZM) to a point (any such geometry under
 <code>"centroid"</code>, <code>"point_on_surface"</code> and <code>"line_midpoint"</code>, any that is
@@ -231,6 +239,12 @@ geometry carries M as its <code>rows</code>.  Empty geometries are not counted. 
 POINT layer that carries M is returned as it is under <code>"auto"</code>.  Mode
 <code>"bbox_center"</code> reads the box of each geometry and gives XY points for
 any layer, with no warning about Z or M.</p>
+<p>The exception: under <code>"auto"</code>, POINT rows that carry M keep it beside an
+empty geometry of another type, whose point is an empty one in XY.  The
+points of such a layer mix dimensions, without a warning, so
+<code><a href="https://r-spatial.github.io/sf/reference/st_coordinates.html" class="external-link">sf::st_coordinates()</a></code> and <code><a href="https://r-spatial.github.io/sf/reference/geos_measures.html" class="external-link">sf::st_distance()</a></code> can misread them and
+<code><a href="https://r-spatial.github.io/sf/reference/st_transform.html" class="external-link">sf::st_transform()</a></code> can stop.  Pass <code>sf::st_zm(x)</code>, or leave the empty
+rows out, before using the points.</p>
     </div>
     <div class="section level2">
     <h2 id="errors">Errors<a class="anchor" aria-label="anchor" href="#errors"></a></h2>

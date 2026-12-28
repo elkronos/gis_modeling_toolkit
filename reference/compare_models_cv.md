@@ -76,17 +76,18 @@ compare_models_cv(
   becomes leave-that-label-out splits (`blockCV::cv_spatial()` returns
   one as `$folds_ids`). Train and test must be disjoint (a fold that
   trains on its own test rows is not a cross-validation split and is
-  refused with an error), and IDs naming no row in the prepared data are
-  dropped with a logged count (expected when rows were removed for
-  missing values; a sign the folds came from other data when they were
-  not). When it is `NULL`, one set of `block_kfold` folds is built and
-  every model is scored on it. With `folds = NULL` the score estimates
-  the error at the distance the block grid built here puts between the
-  held-out points and their training data, which overstates the error of
-  a map where the samples cover the area it predicts over. The excess is
-  how much the model's error grows from the map's distances to the data
-  to the block grid's, and is small for a model whose error changes
-  little with the distance from the data.
+  refused with an error), a row named more than once in one fold's
+  `test` is held out once there, with a warning, and IDs naming no row
+  in the prepared data are dropped with a logged count (expected when
+  rows were removed for missing values; a sign the folds came from other
+  data when they were not). When it is `NULL`, one set of `block_kfold`
+  folds is built and every model is scored on it. With `folds = NULL`
+  the score estimates the error at the distance the block grid built
+  here puts between the held-out points and their training data, which
+  overstates the error of a map where the samples cover the area it
+  predicts over. The excess is how much the model's error grows from the
+  map's distances to the data to the block grid's, and is small for a
+  model whose error changes little with the distance from the data.
   [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md)
   with `prediction_points` compares the held-out distances with those of
   the locations the model will predict at, and
@@ -98,8 +99,15 @@ compare_models_cv(
   Optional polygon sf/sfc. When the folds are built here, the block grid
   is clipped to it, as in
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md).
-  It is also passed to each backend's `cv_*()` function, which projects
-  the data to its CRS before fitting, with supplied `folds` too.
+  It is also passed to each backend's `cv_*()` function, which reads it
+  as
+  [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md)
+  does, with supplied `folds` too: data without a CRS are aligned to it,
+  and lon/lat data are projected to its CRS (or to the one
+  [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
+  chooses for it). Projected data keep their CRS, whatever the
+  boundary's, so a `block_size`, a fixed GWR `bandwidth` or a
+  `gp_resolution` stays in the units of the data.
 
 - pointize:
 

@@ -233,7 +233,11 @@ For a forest fitted with <code>include_coords = TRUE</code>, unless
 object the computation ran on: <code>newdata</code> after pointizing, CRS
 reconciliation and the addition of the <code>"..x"</code> and <code>"..y"</code>
 columns. In every other case it is <code>newdata</code> as passed, also
-when location has an index of its own. A row whose predictors are
+when location has an index of its own. Columns named <code>DI</code>,
+<code>DI_location</code> or <code>AOA</code> in <code>newdata</code> (an earlier
+result, say) are replaced or removed; when one is a predictor of the
+model, a warning of class <code>spatialkit_predictor_replaced</code> says
+so. A row whose predictors are
 not all finite gets <code>NA</code> in <code>DI</code>, and a row outside the
 training range of a predictor in <code>dropped_vars</code>, or on a level
 no training row has, gets

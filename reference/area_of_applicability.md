@@ -171,7 +171,10 @@ An object of class `aoa`: a list with
   computation ran on: `newdata` after pointizing, CRS reconciliation and
   the addition of the `"..x"` and `"..y"` columns. In every other case
   it is `newdata` as passed, also when location has an index of its own.
-  A row whose predictors are not all finite gets `NA` in `DI`, and a row
+  Columns named `DI`, `DI_location` or `AOA` in `newdata` (an earlier
+  result, say) are replaced or removed; when one is a predictor of the
+  model, a warning of class `spatialkit_predictor_replaced` says so. A
+  row whose predictors are not all finite gets `NA` in `DI`, and a row
   outside the training range of a predictor in `dropped_vars`, or on a
   level no training row has, gets `DI = Inf` and `AOA = FALSE` (see
   *Limitations*). `AOA` is `DI <= threshold`, and with a location index

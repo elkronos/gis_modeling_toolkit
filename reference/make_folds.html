@@ -261,7 +261,9 @@ the rows of a boundary that are left out or refused.</p></dd>
 within which the held-out point's neighbours are excluded from its
 training set.  Like <code>block_size</code> it is in the units of the CRS the folds
 are built in (<code>params$crs</code>), which for lon/lat input is the metre CRS
-<code><a href="ensure_projected.html">ensure_projected()</a></code> chooses: 0.1 means 0.1 m, not 0.1 degrees.  A
+<code><a href="ensure_projected.html">ensure_projected()</a></code> chooses: 0.1 means 0.1 m, not 0.1 degrees.  On a
+layer that covers the globe it is in great-circle metres (see "Layers
+that cover the globe").  A
 neighbour at the buffer distance is excluded.  A buffer that excludes no
 neighbour from any fold makes the scheme plain leave-one-out, with a
 warning.</p></dd>
@@ -379,7 +381,9 @@ add <code>crs</code>, the CRS the folds were built in (an <code>"EPSG:code"</cod
 where there is one, otherwise the CRS's input definition).  Every length
 in <code>params</code> (<code>block_size</code>, <code>sac_range</code>, <code>buffer</code>, <code>median_buffer</code>) is in
 that CRS's units, which for lon/lat input is a CRS
-<code><a href="ensure_projected.html">ensure_projected()</a></code> chose, not one you passed.</p>
+<code><a href="ensure_projected.html">ensure_projected()</a></code> chose, not one you passed.  Where <code>crs</code> is
+<code>"EPSG:4326"</code> they are great-circle metres (see "Layers that cover the
+globe").</p>
 <p>For <code>"block_kfold"</code> the block design comes with the folds:</p><ul><li><p><code>blocks</code>: an sf layer of the block polygons in the CRS the folds
 were built in.  Its rows are not the rows of the layer the blocks
 came from: <code>drop_empty_blocks = TRUE</code> (the default) removes the
@@ -730,6 +734,35 @@ balanced by construction (fold sizes differ by at most one);
 <code>"buffered_loo"</code> and <code>"nndm"</code> hold out one point per fold;
 <code>"leave_location_out"</code> gives each fold the same number of locations (to
 within one), so folds differ by as much as the locations' sizes do.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="layers-that-cover-the-globe">Layers that cover the globe<a class="anchor" aria-label="anchor" href="#layers-that-cover-the-globe"></a></h2>
+
+
+<p>A lon/lat layer that no local projection fits (samples around the globe) is
+projected to EPSG:3857, Web Mercator, by <code><a href="ensure_projected.html">ensure_projected()</a></code>.  Lengths
+there are not true metres: they are 1/cos(latitude) times too long, 2 times
+at 60 degrees, and longitude 180 cuts them, so two points on either side of
+it read almost the Earth's circumference apart.</p>
+<p><code>"buffered_loo"</code>, <code>"nndm"</code> and <code>"knndm"</code> do not use that projection for
+such a layer.  They measure great-circle distances in metres, also across
+longitude 180 and over the poles, on the sphere <code><a href="https://r-spatial.github.io/sf/reference/geos_measures.html" class="external-link">sf::st_distance()</a></code> uses for
+lon/lat layers (within about 0.6% of the distance on the ellipsoid).
+<code>buffer</code>, <code>phi</code> and every distance in <code>params</code> are then great-circle metres,
+and <code>params$crs</code> is <code>"EPSG:4326"</code>.  <code><a href="fold_separation.html">fold_separation()</a></code> measures the same
+distances on such a layer.</p>
+<p>Blocks are cells of a flat grid and stay in Web Mercator, so with
+<code>block_size</code> or <code>auto_range</code> the folds raise a warning of class
+<code>spatialkit_global_distances</code>.  So does <code><a href="estimate_sac_range.html">estimate_sac_range()</a></code>, whose range
+is then a length in Web Mercator, mostly longer than the true one, and not a
+<code>buffer</code> in great-circle metres: given as <code>buffer</code> or <code>phi</code> it is used as it
+stands, with a warning of the same class.  Split the layer into regions, or
+project it first to a CRS whose distances suit it.</p>
+<p>A layer that only straddles longitude 180, or circles a pole, gets a
+projection centred on it and raises no warning.  Its distances are near true
+close to the centre and less so away from it: in the projection centred on a
+pole they read at the equator up to 29% too short or 41% too long, depending
+on the direction, so a <code>buffer</code> on a hemisphere-wide layer is approximate.</p>
     </div>
     <div class="section level2">
     <h2 id="numerical-tolerances">Numerical tolerances<a class="anchor" aria-label="anchor" href="#numerical-tolerances"></a></h2>

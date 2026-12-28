@@ -70,18 +70,21 @@ cv_spatial(
   `$folds_ids`, while its `$folds_list` holds two unnamed vectors per
   fold and is refused by name. Train and test must be disjoint; a fold
   that trains on its own test rows is not a cross-validation split and
-  is refused with an error. IDs naming no row of the prepared data are
-  dropped with a logged count (expected when rows were removed for
-  missing values; a sign the folds came from other data when they were
-  not). When `NULL`, the folds are `make_folds(method = "block_kfold")`,
-  built with `k`, `seed`, `boundary`, `block_size` and `auto_range`.
-  With `folds = NULL` the score estimates the error at the distance the
-  block grid built here puts between the held-out points and their
-  training data, which overstates the error of a map where the samples
-  cover the area it predicts over. The excess is how much the model's
-  error grows from the map's distances to the data to the block grid's,
-  and is small for a model whose error changes little with the distance
-  from the data.
+  is refused with an error. A row named more than once in one fold's
+  `test` is held out once there, with a warning of class
+  `spatialkit_fold_test_repeated`; repeats in `train`, and rows in the
+  test sets of several folds (repeated cross-validation), are used as
+  given. IDs naming no row of the prepared data are dropped with a
+  logged count (expected when rows were removed for missing values; a
+  sign the folds came from other data when they were not). When `NULL`,
+  the folds are `make_folds(method = "block_kfold")`, built with `k`,
+  `seed`, `boundary`, `block_size` and `auto_range`. With `folds = NULL`
+  the score estimates the error at the distance the block grid built
+  here puts between the held-out points and their training data, which
+  overstates the error of a map where the samples cover the area it
+  predicts over. The excess is how much the model's error grows from the
+  map's distances to the data to the block grid's, and is small for a
+  model whose error changes little with the distance from the data.
   [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md)
   with `prediction_points` compares the held-out distances with those of
   the locations the model will predict at, and
@@ -105,10 +108,16 @@ cv_spatial(
 - boundary:
 
   Optional polygon layer (sf or sfc). Data without a CRS are aligned to
-  it, and the blocks built when `folds` is `NULL` are clipped to it (see
+  it, lon/lat data are projected to its CRS (or to the one
+  [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
+  chooses for it), and the blocks built when `folds` is `NULL` are
+  clipped to it (see
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
   and
   [spatialkit-geometry](https://elkronos.github.io/gis_modeling_toolkit/reference/spatialkit-geometry.md)).
+  Projected data keep their CRS, whatever the boundary's: distances such
+  as `block_size` or a fixed GWR bandwidth stay in the units of the
+  data.
 
 - pointize:
 
@@ -139,7 +148,9 @@ cv_spatial(
   and not reuse a column `fold_metrics` already has; anything else is an
   error. A `fold_info_fn` that throws on a fold is logged, its columns
   are `NA` for that fold, and `fold_status$message` says so; the fold is
-  kept.
+  kept. A column whose type differs from fold to fold (a string on one,
+  a number on the next) is returned as character, with a warning of
+  class `spatialkit_fold_info_types`.
 
 - p:
 

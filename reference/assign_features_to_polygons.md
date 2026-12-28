@@ -161,11 +161,12 @@ before the spatial join (with a warning), so re-assigning an
 already-assigned layer replaces the old IDs and does not fail. Every
 other column is kept, including one named like the polygons' own ID
 column when that is read from a fallback such as `"id"` (a site `id`
-joined to cells keyed by `id`). If *no* feature falls inside any polygon
-the result is empty (or all-`NA` with `keep_unassigned = TRUE`) and a
-warning is raised, since the usual cause is two layers in different
-places (a CRS that could only be stamped, not reprojected). A layer
-without a CRS is brought into the other layer's CRS as
+joined to cells keyed by `id`). The geometry column of `features_sf`
+cannot be called `polygon_id_col`. If *no* feature falls inside any
+polygon the result is empty (or all-`NA` with `keep_unassigned = TRUE`)
+and a warning is raised, since the usual cause is two layers in
+different places (a CRS that could only be stamped, not reprojected). A
+layer without a CRS is brought into the other layer's CRS as
 [`harmonize_crs()`](https://elkronos.github.io/gis_modeling_toolkit/reference/harmonize_crs.md)
 does; beside a layer in longitude and latitude, one with an x outside
 -180 to 360 or a y beyond 90 north or south cannot be in degrees, and

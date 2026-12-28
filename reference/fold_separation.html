@@ -79,7 +79,8 @@ when one is shown, is the one the folds carry (<code>make_folds(auto_range = TRU
 
 <dl><dt id="arg-folds">folds<a class="anchor" aria-label="anchor" href="#arg-folds"></a></dt>
 <dd><p>A <code><a href="make_folds.html">make_folds()</a></code> result, or its <code>$folds</code> element (a list of
-<code>train</code>/<code>test</code> splits).</p></dd>
+<code>train</code>/<code>test</code> splits).  A row named more than once in one fold's <code>test</code>
+counts once there, with a warning, as in every <code>cv_*()</code>.</p></dd>
 
 
 <dt id="arg-data-sf">data_sf<a class="anchor" aria-label="anchor" href="#arg-data-sf"></a></dt>
@@ -106,7 +107,11 @@ that CRS, whatever CRS <code>data_sf</code> is in.  A bare number is taken to be
 the units the distances are otherwise measured in: those of <code>data_sf</code> if
 it is projected, and for lon/lat input metres, in the CRS
 <code><a href="ensure_projected.html">ensure_projected()</a></code> chooses (as for the <code>block_size</code> of <code><a href="make_folds.html">make_folds()</a></code>),
-not degrees.  A <code>units</code> object is refused.</p></dd>
+not degrees.  A <code>units</code> object is refused.  On a layer that covers the globe
+(see that section of <code><a href="make_folds.html">make_folds()</a></code>) the distances are great-circle metres, and
+a bare number is read as such; an <code><a href="estimate_sac_range.html">estimate_sac_range()</a></code> result is a
+length in Web Mercator there, so the distances are measured in it too,
+with a warning.</p></dd>
 
 
 <dt id="arg-prediction-points">prediction_points<a class="anchor" aria-label="anchor" href="#arg-prediction-points"></a></dt>
@@ -157,7 +162,8 @@ the range), or the spherical model when the range comes from an
 <code><a href="estimate_sac_range.html">estimate_sac_range()</a></code> fit that was spherical; the
 <code>range_model</code> attribute says which.</p>
 <p>Attributes: <code>method</code>, <code>sac_range</code>, <code>range_model</code>,
-<code>crs</code> (the CRS the distances were measured in),
+<code>crs</code> (the CRS the distances were measured in; <code>"EPSG:4326"</code> for
+great-circle metres on a layer that covers the globe),
 <code>n_unknown_ids</code> (the number of distinct rows the folds name that
 <code>data_sf</code> does not have, each counted once however many folds
 mention it, as in the <code>cv_*()</code> field of the same name),

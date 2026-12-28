@@ -36,7 +36,11 @@ coerce_to_points(
   takes its coordinates for degrees, the temporary projection reads them
   as EPSG:4326 (with a warning), and the midpoints returned are geodesic
   ones brought back to the input's numbers, not planar midpoints. Set
-  the CRS, or pass `tmp_project = FALSE`, for planar data.
+  the CRS, or pass `tmp_project = FALSE`, for planar data. The test
+  reads all of `x`, and is not run on a layer whose `crs_assumed`
+  attribute is `"none"` (see
+  [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)),
+  which is read as planar in every mode.
 
 ## Value
 
@@ -167,6 +171,13 @@ rows that carried Z or M (see
 throughout, is read as it is, and so is a layer whose only geometries of
 another dimension than the first are empty and not points.
 
+The points of one layer have one dimension, with one exception, for M,
+given at the end of this section. In a layer XYZ throughout, a POINT
+kept under `"auto"` and the midpoint of a line have a Z, and the points
+of polygons, multipoints and collections are XY. When `x` gives points
+of both kinds, they all come back in XY, with a warning of the same
+class whose `rows` are the rows whose point had a Z.
+
 GEOS does not read M coordinates. When the mode reduces a geometry that
 carries M (XYM or XYZM) to a point (any such geometry under
 `"centroid"`, `"point_on_surface"` and `"line_midpoint"`, any that is
@@ -177,6 +188,17 @@ geometry carries M as its `rows`. Empty geometries are not counted. A
 POINT layer that carries M is returned as it is under `"auto"`. Mode
 `"bbox_center"` reads the box of each geometry and gives XY points for
 any layer, with no warning about Z or M.
+
+The exception: under `"auto"`, POINT rows that carry M keep it beside an
+empty geometry of another type, whose point is an empty one in XY. The
+points of such a layer mix dimensions, without a warning, so
+[`sf::st_coordinates()`](https://r-spatial.github.io/sf/reference/st_coordinates.html)
+and
+[`sf::st_distance()`](https://r-spatial.github.io/sf/reference/geos_measures.html)
+can misread them and
+[`sf::st_transform()`](https://r-spatial.github.io/sf/reference/st_transform.html)
+can stop. Pass `sf::st_zm(x)`, or leave the empty rows out, before using
+the points.
 
 ## Errors
 

@@ -21,7 +21,9 @@ fold_separation(folds, data_sf, sac = NULL, prediction_points = NULL)
 
   A
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
-  result, or its `$folds` element (a list of `train`/`test` splits).
+  result, or its `$folds` element (a list of `train`/`test` splits). A
+  row named more than once in one fold's `test` counts once there, with
+  a warning, as in every `cv_*()`.
 
 - data_sf:
 
@@ -58,7 +60,14 @@ fold_separation(folds, data_sf, sac = NULL, prediction_points = NULL)
   [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
   chooses (as for the `block_size` of
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)),
-  not degrees. A `units` object is refused.
+  not degrees. A `units` object is refused. On a layer that covers the
+  globe (see that section of
+  [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md))
+  the distances are great-circle metres, and a bare number is read as
+  such; an
+  [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
+  result is a length in Web Mercator there, so the distances are
+  measured in it too, with a warning.
 
 - prediction_points:
 
@@ -111,7 +120,8 @@ range), or the spherical model when the range comes from an
 fit that was spherical; the `range_model` attribute says which.
 
 Attributes: `method`, `sac_range`, `range_model`, `crs` (the CRS the
-distances were measured in), `n_unknown_ids` (the number of distinct
+distances were measured in; `"EPSG:4326"` for great-circle metres on a
+layer that covers the globe), `n_unknown_ids` (the number of distinct
 rows the folds name that `data_sf` does not have, each counted once
 however many folds mention it, as in the `cv_*()` field of the same
 name), `pooled` (a list with the number, minimum, median and mean of the

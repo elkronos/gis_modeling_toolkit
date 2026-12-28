@@ -144,7 +144,9 @@ fold label per row.  Default <code>NULL</code>: <code>k</code> spatial blocks.</
 <dt id="arg-k-block-size-boundary">k, block_size, boundary<a class="anchor" aria-label="anchor" href="#arg-k-block-size-boundary"></a></dt>
 <dd><p>Number of folds, smallest block edge and
 study area, passed to <code><a href="make_folds.html">make_folds()</a></code> when <code>folds</code> is
-<code>NULL</code>.  The layer is projected to the CRS of <code>boundary</code>.</p></dd>
+<code>NULL</code>.  Lon/lat data, and data without a CRS, take their CRS from
+<code>boundary</code>; projected data keep theirs, so <code>block_size</code> and a
+distance in <code>model_args</code> are in the units of the data.</p></dd>
 
 
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>

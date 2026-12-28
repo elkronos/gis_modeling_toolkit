@@ -124,7 +124,11 @@ another package are used here: <code>blockCV::cv_spatial()</code> returns one as
 <code>$folds_ids</code>, while its <code>$folds_list</code> holds two unnamed vectors per fold
 and is refused by name.  Train and test must be disjoint; a fold that
 trains on its own test rows is not a cross-validation split and is
-refused with an error.  IDs naming no row of the prepared data are
+refused with an error.  A row named more than once in one fold's <code>test</code>
+is held out once there, with a warning of class
+<code>spatialkit_fold_test_repeated</code>; repeats in <code>train</code>, and rows in the test
+sets of several folds (repeated cross-validation), are used as given.
+IDs naming no row of the prepared data are
 dropped with a logged count (expected when rows were removed for missing
 values; a sign the folds came from other data when they were not).  When
 <code>NULL</code>, the folds are <code>make_folds(method = "block_kfold")</code>, built with
@@ -156,8 +160,12 @@ Default 123.</p></dd>
 
 <dt id="arg-boundary">boundary<a class="anchor" aria-label="anchor" href="#arg-boundary"></a></dt>
 <dd><p>Optional polygon layer (sf or sfc).  Data without a CRS are
-aligned to it, and the blocks built when <code>folds</code> is <code>NULL</code> are clipped to
-it (see <code><a href="make_folds.html">make_folds()</a></code> and <a href="spatialkit-geometry.html">spatialkit-geometry</a>).</p></dd>
+aligned to it, lon/lat data are projected to its CRS (or to the one
+<code><a href="ensure_projected.html">ensure_projected()</a></code> chooses for it), and the blocks built when <code>folds</code>
+is <code>NULL</code> are clipped to it (see <code><a href="make_folds.html">make_folds()</a></code> and
+<a href="spatialkit-geometry.html">spatialkit-geometry</a>).  Projected data keep their CRS, whatever the
+boundary's: distances such as <code>block_size</code> or a fixed GWR bandwidth stay
+in the units of the data.</p></dd>
 
 
 <dt id="arg-pointize">pointize<a class="anchor" aria-label="anchor" href="#arg-pointize"></a></dt>

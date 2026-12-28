@@ -153,10 +153,12 @@ values;</p></li>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A numeric vector of length <code>object$n</code>.  For a GWR, <code>NA</code>
-where the values cannot be read from the engine.  For a Bayesian GP, a
-posterior that cannot be drawn is an error, as is a family with a
-probability per response category (ordinal, categorical), which has no
-single fitted value per row.</p>
+where the values cannot be read from the engine.  For a Bayesian GP,
+<code>NA</code> for a row that <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> would return as <code>NA</code>
+(beyond the fitted GP boundary, an unfitted level, an incomplete row),
+which only a copy given other data can hold; a posterior that cannot be
+drawn is an error, as is a family with a probability per response category
+(ordinal, categorical), which has no single fitted value per row.</p>
     </div>
     <div class="section level2">
     <h2 id="the-bayesian-gp-cache">The Bayesian GP cache<a class="anchor" aria-label="anchor" href="#the-bayesian-gp-cache"></a></h2>
@@ -171,7 +173,14 @@ draws times the number of rows, and <code><a href="https://rdrr.io/r/base/summar
 <code>predict(object, type = "predict")</code> recompute from the posterior.</p>
 <p>The entry records the <code>n</code> and a digest of the training data it was
 computed from, and is recomputed when either differs, so a copy given
-other data does not read the original's values.  It is also tied to the
+other data does not read the original's values.  For such a copy the GP
+boundary is held at the one the model was fitted with, as <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code>
+holds it for <code>newdata</code>: a row beyond it is <code>NA</code>, with a warning
+when the values are computed (see "Bayesian GP boundary" in
+<a href="spatial_fit-predict.html">spatial_fit-predict</a>).  So is a row with a level the model was not
+fitted with, with a warning of class <code>spatialkit_new_levels</code>, and,
+without one, a row with a missing or non-finite predictor or no location.
+The entry is also tied to the
 sampling run: a refit or <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> of the <code>brmsfit</code> recomputes.
 A <code>brmsfit</code> edited in place is what <code><a href="clear_fitted_cache.html">clear_fitted_cache()</a></code>
 is for.  A copy made with <code>fit2 &lt;- fit</code> shares the environment, so

@@ -222,7 +222,8 @@ called <code>polygon_id_col</code> is dropped before the spatial join (with a
 warning), so re-assigning an already-assigned layer replaces the old IDs
 and does not fail. Every other column is kept, including one named like
 the polygons' own ID column when that is read from a fallback such as
-<code>"id"</code> (a site <code>id</code> joined to cells keyed by <code>id</code>). If <em>no</em> feature
+<code>"id"</code> (a site <code>id</code> joined to cells keyed by <code>id</code>). The geometry column
+of <code>features_sf</code> cannot be called <code>polygon_id_col</code>. If <em>no</em> feature
 falls inside any polygon
 the result is empty (or all-<code>NA</code> with <code>keep_unassigned = TRUE</code>) and a
 warning is raised, since the usual cause is two layers in different

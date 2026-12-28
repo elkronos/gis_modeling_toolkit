@@ -65,10 +65,13 @@ fitted(object, ...)
 ## Value
 
 A numeric vector of length `object$n`. For a GWR, `NA` where the values
-cannot be read from the engine. For a Bayesian GP, a posterior that
-cannot be drawn is an error, as is a family with a probability per
-response category (ordinal, categorical), which has no single fitted
-value per row.
+cannot be read from the engine. For a Bayesian GP, `NA` for a row that
+[`predict()`](https://rdrr.io/r/stats/predict.html) would return as `NA`
+(beyond the fitted GP boundary, an unfitted level, an incomplete row),
+which only a copy given other data can hold; a posterior that cannot be
+drawn is an error, as is a family with a probability per response
+category (ordinal, categorical), which has no single fitted value per
+row.
 
 ## The Bayesian GP cache
 
@@ -87,7 +90,15 @@ The cache holds the expected values only, so
 
 The entry records the `n` and a digest of the training data it was
 computed from, and is recomputed when either differs, so a copy given
-other data does not read the original's values. It is also tied to the
+other data does not read the original's values. For such a copy the GP
+boundary is held at the one the model was fitted with, as
+[`predict()`](https://rdrr.io/r/stats/predict.html) holds it for
+`newdata`: a row beyond it is `NA`, with a warning when the values are
+computed (see "Bayesian GP boundary" in
+[spatial_fit-predict](https://elkronos.github.io/gis_modeling_toolkit/reference/spatial_fit-predict.md)).
+So is a row with a level the model was not fitted with, with a warning
+of class `spatialkit_new_levels`, and, without one, a row with a missing
+or non-finite predictor or no location. The entry is also tied to the
 sampling run: a refit or
 [`update()`](https://rdrr.io/r/stats/update.html) of the `brmsfit`
 recomputes. A `brmsfit` edited in place is what

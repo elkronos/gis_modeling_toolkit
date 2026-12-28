@@ -95,9 +95,12 @@ the centred ones) and `n_dropped`.
 The link of the expected response is the sum of an intercept, the
 predictors and a thin plate regression spline over the coordinates,
 `s(..x, ..y)`. Predictors enter linearly unless named in `smooth_vars`;
-factors enter as contrasts. How smooth the surface is is estimated from
-the data by (fast) REML (Wood 2011). The coordinates are centred and
-divided by one common scale before fitting.
+factors enter as contrasts. An NA that is a level of its factor
+([`addNA()`](https://rdrr.io/r/base/factor.html)) is fitted as a level
+like the others; a row with any other missing value is dropped. How
+smooth the surface is is estimated from the data by (fast) REML (Wood
+2011). The coordinates are centred and divided by one common scale
+before fitting.
 
 Below 2000 rows the model is fitted with
 [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html), and from 2000

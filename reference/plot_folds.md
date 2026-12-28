@@ -29,7 +29,19 @@ plot_folds(folds, points_sf, boundary = NULL, blocks = TRUE)
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
   left out of every fold because it is empty or the CRS the folds were
   built in cannot place it) is not drawn, and neither is a row of
-  `boundary` with such a coordinate; one warning says how many.
+  `boundary` with such a coordinate; one warning says how many. Rows are
+  matched to `folds` by a `..row_id` column, or by position when there
+  is none, and a layer whose rows sit elsewhere than the ones the folds
+  were built from (another layer, or the same one re-sorted without
+  `..row_id`) is refused with an error, as
+  [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md)
+  refuses it. The locations of 64 rows at most, those `folds` records,
+  are compared; the same layer in another CRS is drawn. They are not
+  compared, and the layer is drawn, when the folds were built on
+  polygons and it holds points (or the reverse), when only one of the
+  two has a CRS, when a subset with `..row_id` holds none of the rows
+  recorded, or when `folds` comes from a version that did not record
+  any.
 
 - boundary:
 

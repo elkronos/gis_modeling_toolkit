@@ -144,6 +144,16 @@ read as EPSG:4326 and projected, with a warning, and others are passed
 through as they are. A small planar survey inside the lon/lat envelope
 is read as degrees, so set the CRS on `data_sf` if the data are planar.
 
+A response or predictor of class `integer64` (bit64; arrow, database
+drivers and
+[`data.table::fread()`](https://rdrr.io/pkg/data.table/man/fread.html)
+return it) comes back as double, here and in every function that reads
+such a column, whether or not bit64 is loaded. Its `NA` stays `NA`, and
+a value beyond \\2^{53}\\ is rounded to the nearest double. The other
+columns, row IDs among them, are read the same way where the class would
+be lost: a whole number a double cannot hold exactly is then returned as
+text.
+
 The response may not appear in `predictor_vars`. Using it as its own
 predictor is leakage no backend catches (an out-of-bag \\R^2\\ near 1 in
 the random forest, a silently reduced design matrix in GWR, duplicated

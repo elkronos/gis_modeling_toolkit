@@ -128,7 +128,9 @@ declined.  The attribute is also read on the way in: an object
 already carrying <code>"none"</code> is returned as it is, without the test,
 which is how a <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> method replays a fit's decision so that
 a subset of the training rows is not judged differently from the
-whole.</p></dd>
+whole.  An object given <code>target_crs</code> without reprojection gets no
+new record: one it already carries becomes <code>"none"</code> under a
+projected target and is kept under one in longitude and latitude.</p></dd>
 
 
 </dl></div>

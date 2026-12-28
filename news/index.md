@@ -24,6 +24,137 @@ an entry says so.
 
 ### Results that change
 
+- **`spatialkit` requires sf 1.0-18 or later.** With older releases a
+  layer that mixes XY and XYZ geometries stopped
+  [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md),
+  [`harmonize_crs()`](https://elkronos.github.io/gis_modeling_toolkit/reference/harmonize_crs.md),
+  [`coerce_to_points()`](https://elkronos.github.io/gis_modeling_toolkit/reference/coerce_to_points.md),
+  [`assign_features_to_polygons()`](https://elkronos.github.io/gis_modeling_toolkit/reference/assign_features_to_polygons.md)
+  and
+  [`ensure_stable_poly_id()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_stable_poly_id.md).
+
+- **Projected data keep their CRS in cross-validation when `boundary` is
+  in another one.**
+  [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md),
+  [`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md),
+  [`cv_rf()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_rf.md),
+  [`cv_gwr()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gwr.md),
+  [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md),
+  [`cv_block_size_sweep()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_block_size_sweep.md),
+  [`compare_models_cv()`](https://elkronos.github.io/gis_modeling_toolkit/reference/compare_models_cv.md)
+  and
+  [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+  moved the data to the CRS of the boundary, so a `block_size`, a fixed
+  GWR `bandwidth` or a `gp_resolution` in the data’s units (US feet,
+  say) was read in others (metres). The boundary now moves to the data,
+  as in
+  [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md).
+  Folds and scores change for such calls, and the fits
+  [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+  returns are in the CRS of the data. Use
+  [`sf::st_transform()`](https://r-spatial.github.io/sf/reference/st_transform.html)
+  first to model data in the boundary’s CRS. Data without a CRS, or in
+  longitude and latitude, still take theirs from the boundary.
+
+- **Folds on a layer that covers the globe are measured along great
+  circles.** On a lon/lat layer that no local projection fits,
+  [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
+  with `"buffered_loo"`, `"nndm"` or `"knndm"`, and
+  [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md),
+  used Web Mercator lengths, and a buffer of 1000 km left training
+  points nearer than that in about a third of the folds. `params$crs` of
+  such folds is `"EPSG:4326"`. Folds on all other layers are unchanged.
+
+- **Columns of class `integer64` are read as the numbers they hold.**
+  Fits, predictions and summaries read their bytes as doubles, so 5
+  became 2.5e-323 and a negative number `NaN`. Values beyond 2^53 are
+  rounded to the nearest double.
+
+- **The anisotropy of a variogram given as `sac` is followed
+  throughout.**
+  [`kriging_adequacy()`](https://elkronos.github.io/gis_modeling_toolkit/reference/kriging_adequacy.md)
+  read the variances of its blocks, and
+  [`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md)
+  the reliability, as if every pair lay in one direction; `kr_gain`
+  could fall below 0.
+
+- **Distinct 16-digit IDs stored as doubles are no longer merged.** sf
+  reads Integer64 fields that way.
+  [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
+  gave such cells wrong weights and too small Kish standard errors,
+  [`assign_features_to_polygons()`](https://elkronos.github.io/gis_modeling_toolkit/reference/assign_features_to_polygons.md)
+  dropped features in overlapping polygons, and folds by location or by
+  label held several sites or folds out as one. Such an ID is now
+  written digit by digit, so text IDs made with
+  [`as.character()`](https://rdrr.io/r/base/character.html) from numbers
+  of 2^53 or more (“9.1e+15”) no longer match it.
+
+- **[`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+  and
+  [`cv_gam()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_gam.md)
+  fit the NA level of a factor as a level.** Rows at the level
+  [`addNA()`](https://rdrr.io/r/base/factor.html) makes were counted in
+  `n` but dropped by ‘mgcv’, and
+  [`residuals()`](https://rdrr.io/r/stats/residuals.html),
+  [`residual_morans_i()`](https://elkronos.github.io/gis_modeling_toolkit/reference/residual_morans_i.md)
+  and the diagnostic plots matched rows to the wrong fitted values.
+  Refit any GAM that has such a predictor.
+
+- **[`coerce_to_points()`](https://elkronos.github.io/gis_modeling_toolkit/reference/coerce_to_points.md)
+  returns the points of one layer in one dimension.** From a layer that
+  is XYZ throughout but mixes geometry types it returned XYZ and XY
+  points together, whose coordinates and distances sf misreads. They now
+  come back in XY, with a warning of class `spatialkit_zm_dropped`.
+
+- **[`coerce_to_points()`](https://elkronos.github.io/gis_modeling_toolkit/reference/coerce_to_points.md)
+  decides once, for the whole layer, whether coordinates without a CRS
+  are degrees.** A short line in a planar layer could get a midpoint
+  computed as if in degrees.
+
+- **Random and k-means seeds fall on both sides of longitude 180.** In a
+  longitude/latitude `boundary` that crosses it, however it is written
+  (175 to 185, 175 to -175, or cut at 180),
+  [`voronoi_seeds_random()`](https://elkronos.github.io/gis_modeling_toolkit/reference/voronoi_seeds_random.md)
+  and
+  [`get_voronoi_seeds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/get_voronoi_seeds.md)
+  left one side empty, or never returned. A boundary round a pole is
+  seeded up to the pole, with or without ‘lwgeom’, and the box of the
+  whole globe is seeded where it stopped with an error. A boundary that
+  s2 reads as ground outside its bounding box stops with an error of
+  class `spatialkit_box_missed`.
+
+- **Cells built across longitude 180 and returned in degrees keep their
+  ground.** With a `boundary` cut at 180, s2 refused some cells of every
+  method, and triangles across 180 could come back with areas up to 43%
+  off.
+  [`ensure_stable_poly_id()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_stable_poly_id.md)
+  repairs polygons across 180 in one piece.
+
+- **A row that a supplied fold repeats in `test` is scored once,** with
+  a warning of class `spatialkit_fold_test_repeated`. It was scored as
+  often as it was named.
+
+- **[`fitted()`](https://rdrr.io/r/stats/fitted.values.html) on a copy
+  of a Bayesian fit given other data agrees with
+  [`predict()`](https://rdrr.io/r/stats/predict.html).** With ‘brms’
+  before 2.23.0 the values could differ by up to two standard deviations
+  of the response. With any version, a row whose categorical predictor
+  is missing, or has a level the model was not fitted with, got the
+  reference level’s value; it is now `NA`.
+  [`predict()`](https://rdrr.io/r/stats/predict.html) and
+  [`predict_surface()`](https://elkronos.github.io/gis_modeling_toolkit/reference/predict_surface.md)
+  return `NA` for such a row also when the factor has `NA` among its
+  levels.
+
+- [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
+  detrends correctly on columns named `.`, `pi`, `.sac_dot`, `.sac_x` or
+  `.sac_y`.
+
+- [`assign_features_to_polygons()`](https://elkronos.github.io/gis_modeling_toolkit/reference/assign_features_to_polygons.md)
+  gives the right polygon IDs, and keeps the columns, of features that
+  have a column named `.grp_a`, `.grp_b`, `..pre_join_row_id` or
+  `..poly_area`, or a second geometry column.
+
 - **Voronoi cells of points on one circle could overlap or be missing.**
   For a ring of points, or a grid turned by some angle, GEOS can return
   a diagram that does not tile the plane, and
@@ -143,6 +274,50 @@ an entry says so.
 
 ### New warnings and errors
 
+- [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
+  with blocks of a given size or `auto_range`, and
+  [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md),
+  warn on a layer that covers the globe, with class
+  `spatialkit_global_distances`: they measure in Web Mercator there.
+
+- [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
+  warns when `buffer`, `block_size` or `phi` is a result of
+  [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
+  measured in a CRS whose lengths differ from those of the folds, such
+  as feet on a layer in metres. The number is used as given.
+
+- [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
+  warns, with the reason, when it could not compare the blocks with the
+  autocorrelation range.
+
+- [`kriging_adequacy()`](https://elkronos.github.io/gis_modeling_toolkit/reference/kriging_adequacy.md),
+  `summarize_by_cell(deff = "variogram")` and
+  [`resolution_profile()`](https://elkronos.github.io/gis_modeling_toolkit/reference/resolution_profile.md)
+  refuse a variogram model tilted out of the plane (gstat’s `ang2`,
+  `ang3` and `anis2`), which they ignored.
+
+- [`plot_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/plot_folds.md)
+  refuses a layer the folds were not built on, such as the same one
+  re-sorted without `..row_id`; it drew the points in the wrong folds.
+  The `$folds` of a
+  [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
+  result are refused there and in the `cv_*()` functions too: they had
+  lost the record of their layer.
+
+- [`area_of_applicability()`](https://elkronos.github.io/gis_modeling_toolkit/reference/area_of_applicability.md)
+  and
+  [`predict_surface()`](https://elkronos.github.io/gis_modeling_toolkit/reference/predict_surface.md)
+  warn, with class `spatialkit_predictor_replaced`, when a column they
+  add replaces a predictor of the model (`DI`, `DI_location`, `AOA`,
+  `.pred`, `.pred_se`).
+
+- `predict_surface(se = TRUE)` warns, with class `spatialkit_se_failed`
+  and the backend’s own error, when the posterior draws fail.
+
+- [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
+  also refuses an ID column named like one of its per-variable columns,
+  and a geometry column of `cells_sf` named like a column of its result.
+
 - [`predict()`](https://rdrr.io/r/stats/predict.html) stops when a date,
   date-time or duration predictor arrives in another class or unit, and
   [`area_of_applicability()`](https://elkronos.github.io/gis_modeling_toolkit/reference/area_of_applicability.md)
@@ -238,6 +413,52 @@ an entry says so.
 
 ### Other fixes
 
+- [`cv_spatial()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_spatial.md)
+  keeps its result when `fold_info_fn` returns different types in
+  different folds: the column comes back as character, with a warning of
+  class `spatialkit_fold_info_types`. It stopped after every fit.
+
+- Folds are no longer refused as built from other data when their own
+  layer has moved to a CRS on another datum (GDA94 to GDA2020, say),
+  when a longitude of 180 has become -180, or when the data are a small
+  part of the layer they were built on.
+
+- [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
+  takes predictors of class `units`, and
+  `summarize_by_cell(conf_level = )` columns of that class.
+
+- [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
+  joins ordered cell IDs whose levels differ, and takes an ID that is an
+  empty string.
+
+- [`fit_gam_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_gam_model.md)
+  checks the values of the response only on the rows it fits.
+
+- [`fit_rf_model()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fit_rf_model.md)
+  accepts a response from
+  [`tapply()`](https://rdrr.io/r/base/tapply.html) or
+  [`table()`](https://rdrr.io/r/base/table.html).
+
+- [`assign_features_to_polygons()`](https://elkronos.github.io/gis_modeling_toolkit/reference/assign_features_to_polygons.md)
+  stops, naming the column, when `polygon_id_col` is the geometry column
+  of the polygons.
+
+- Distinct negative `integer64` cell IDs no longer make
+  [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
+  warn of “0 duplicated value(s)”.
+
+- `ensure_projected(purpose = "area")` measures the distortion of
+  polygons that carry M on the polygons, not on a grid over their
+  bounding box, and it and
+  [`harmonize_crs()`](https://elkronos.github.io/gis_modeling_toolkit/reference/harmonize_crs.md)
+  no longer keep an outdated `crs_assumed` attribute, which made
+  [`predict()`](https://rdrr.io/r/stats/predict.html) refuse the
+  training rows.
+
+- The line of [`plot()`](https://rdrr.io/r/graphics/plot.default.html)
+  on an anisotropic range is labelled as the east-west section of the
+  model.
+
 - `predict_surface(se = TRUE)` returns `.pred_se` for a GWR.
 
 - [`predict()`](https://rdrr.io/r/stats/predict.html) on a Bayesian fit
@@ -312,8 +533,8 @@ an entry says so.
   0.1 m got 100,000 cells for 10,000, and by rounding error alone a
   billion), and warns of new levels once for the whole surface.
 
-- Points held in a general geometry column (`sfc_GEOMETRY`) are read
-  under sf 1.0-15, where every function stopped on them.
+- Points held in a general geometry column (`sfc_GEOMETRY`) are read;
+  under some releases of sf every function stopped on them.
 
 - [`summarize_by_cell()`](https://elkronos.github.io/gis_modeling_toolkit/reference/summarize_by_cell.md)
   leaves a cell without an ID empty, where it got the rows that are in

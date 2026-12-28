@@ -32,6 +32,12 @@ get_voronoi_seeds(
   latitude beyond 90 and mixed dimensions are handled as "Boundaries" in
   [spatialkit-geometry](https://elkronos.github.io/gis_modeling_toolkit/reference/spatialkit-geometry.md)
   says; "Sampling inside the boundary" gives how points are drawn in it.
+  One in longitude and latitude that crosses longitude 180 is sampled on
+  both sides, however it is written there (175 to 185, 175 to -175, or
+  cut at 180, with 180 or -180 at the cut), and the seeds have
+  longitudes from -180 to 180. One round a pole is sampled up to the
+  pole, and a single box 360 degrees wide (that of the whole globe)
+  between its two parallels.
 
 - method:
 

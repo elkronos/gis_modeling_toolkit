@@ -154,16 +154,18 @@ print(x, digits = 3L, ...)
   otherwise is used with a warning. Its range is read in its own CRS
   (`attr(sac, "crs")`), to which the points are transformed first, so
   the area, the floor and `cell_diam_median` are then in that CRS's
-  units. A sac whose range was rejected (`NA` with a `rejected_reason`)
-  gives `cp` its nugget (held to the semivariance of nearest-neighbour
-  pairs, and not at all when it is at the fit's lower bound), with a
-  warning, and leaves `reliability` `NA`, since that needs the range;
-  one whose model did not converge (its fit has no minimum inside the
-  ranges searched, so its nugget and sill are not fitted values), or
-  whose range is below the shortest lag fitted (a structure that cannot
-  be told from a nugget, so the nugget is not identified either), gives
-  neither, and `cp` takes its noise variance from the finest level (see
-  `cp` above). Whether the model converged is read from the model
+  units. A model whose 3-D anisotropy terms (gstat's `ang2`, `ang3`,
+  `anis2`) change distances in x and y is an error. A sac whose range
+  was rejected (`NA` with a `rejected_reason`) gives `cp` its nugget
+  (held to the semivariance of nearest-neighbour pairs, and not at all
+  when it is at the fit's lower bound), with a warning, and leaves
+  `reliability` `NA`, since that needs the range; one whose model did
+  not converge (its fit has no minimum inside the ranges searched, so
+  its nugget and sill are not fitted values), or whose range is below
+  the shortest lag fitted (a structure that cannot be told from a
+  nugget, so the nugget is not identified either), gives neither, and
+  `cp` takes its noise variance from the finest level (see `cp` above).
+  Whether the model converged is read from the model
   (`attr(attr(sac, "variogram_model"), "converged")`, which
   [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
   sets and describes), not from the reason: the reason names one ground
@@ -1108,9 +1110,10 @@ returns.
   the fitted variogram alone via Krige's additivity relation (Cressie
   1996), for square cells of the level's average area holding the
   level's average share of the layer's points with a response (larger is
-  better). This is the shrinkage factor of Fay and Herriot (1979). The
-  curve has an interior optimum, a broad one, which can lie below the
-  range floor.
+  better). With an anisotropic variogram in `sac` the squares' sides run
+  along the axes of the CRS the profile is computed in. This is the
+  shrinkage factor of Fay and Herriot (1979). The curve has an interior
+  optimum, a broad one, which can lie below the range floor.
   [`select_resolution()`](https://elkronos.github.io/gis_modeling_toolkit/reference/select_resolution.md)
   reads it at the levels at or above the floor (its `range_floor`
   argument), and what it returns is then often the floor, which is a

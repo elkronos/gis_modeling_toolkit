@@ -130,7 +130,10 @@ empty and not points.</p>
 the points and cover of a builder, is read in x and y when it mixes
 dimensions or its geometries carry M (XYM or XYZM). <code><a href="coerce_to_points.html">coerce_to_points()</a></code>
 reduces a geometry that carries M in x and y as well, with the same
-warning; its page gives the exceptions.</p>
+warning, and drops Z from all of its points, with that warning, when only
+some of them would have one. Its page gives the exceptions, one of which
+(points that carry M beside an empty geometry) leaves points that mix
+dimensions.</p>
     </div>
     <div class="section level2">
     <h2 id="rows-without-a-location">Rows without a location<a class="anchor" aria-label="anchor" href="#rows-without-a-location"></a></h2>

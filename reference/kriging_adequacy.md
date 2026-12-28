@@ -264,14 +264,15 @@ A variogram model. `sac` is a
 result carrying one (`attr(, "variogram_model")`); when `NULL` it is
 estimated here from the response. The model families are the ones the
 package interprets elsewhere: exponential, spherical and Gaussian
-components with a nugget. Anything else is refused by name. A model
-whose range was not identified (an `NA` estimate with the model
-attached) is used with a warning that says why it was refused, and the
-reason is kept as `attr(, "rejected_reason")`: a range past the fitted
-lags means the sill was never reached and the ratios rest on an
-extrapolation; a variogram that falls with distance, or a range below
-the shortest lag, describes the data poorly at some lags; and a response
-in which
+components with a nugget. Anything else is refused by name, and so is a
+model whose 3-D anisotropy terms (gstat's `ang2`, `ang3`, `anis2`)
+change distances in x and y. A model whose range was not identified (an
+`NA` estimate with the model attached) is used with a warning that says
+why it was refused, and the reason is kept as
+`attr(, "rejected_reason")`: a range past the fitted lags means the sill
+was never reached and the ratios rest on an extrapolation; a variogram
+that falls with distance, or a range below the shortest lag, describes
+the data poorly at some lags; and a response in which
 [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
 found no spatial structure comes with a pure-nugget model, which gives
 kriging no correlation to use.

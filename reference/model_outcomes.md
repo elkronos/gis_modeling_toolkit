@@ -83,8 +83,9 @@ print(x, ...)
 
   Number of folds, smallest block edge and study area, passed to
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
-  when `folds` is `NULL`. The layer is projected to the CRS of
-  `boundary`.
+  when `folds` is `NULL`. Lon/lat data, and data without a CRS, take
+  their CRS from `boundary`; projected data keep theirs, so `block_size`
+  and a distance in `model_args` are in the units of the data.
 
 - seed:
 

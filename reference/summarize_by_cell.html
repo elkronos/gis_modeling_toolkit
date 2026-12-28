@@ -122,7 +122,8 @@ numeric, are skipped with a warning.</p></dd>
 <code>assigned_points_sf</code> has no column of that name, the first of
 <code>"poly_id"</code>, <code>"polygon_id"</code> and <code>"cell_id"</code> it carries is used; the
 message that names the column shows only with <code>quiet = FALSE</code>. The
-column of <code>cells_sf</code> is found as <code>cells_sf</code> says.</p></dd>
+column of <code>cells_sf</code> is found as <code>cells_sf</code> says. It cannot have the
+name of a column of the summary (such as <code>n</code> or <code>resp_mean_z</code>).</p></dd>
 
 
 <dt id="arg-agg-funs">agg_funs<a class="anchor" aria-label="anchor" href="#arg-agg-funs"></a></dt>
@@ -153,8 +154,9 @@ list and order <code><a href="assign_features_to_polygons.html">assign_features_
 from. A summarised ID that matches no cell is reported with a warning,
 since the join drops it with its points; a <code>cells_sf</code> with none of
 those columns, or one that is not an sf object, gives a warning and a
-plain data frame (an error with <code>area = TRUE</code>). When NULL (default), a
-plain data.frame/tibble is returned.</p></dd>
+plain data frame (an error with <code>area = TRUE</code>). Its geometry column
+cannot have the name of a column of the summary (such as <code>n</code>) or of the
+ID column. When NULL (default), a plain data.frame/tibble is returned.</p></dd>
 
 
 <dt id="arg-deff">deff<a class="anchor" aria-label="anchor" href="#arg-deff"></a></dt>
@@ -271,7 +273,9 @@ names the rejection. The exception is a <code>sac</code> refused because no spat
 structure was found, whose model is a pure nugget: it is used, and gives
 a design effect of 1. A <code>sac</code> with no <code>variogram_model</code> attribute, such
 as a plain number or a <code>units</code> object, is a range without a correlation
-function, and is set aside the same way. A <code>sac</code> fitted to residuals
+function, and is set aside the same way. A model whose 3-D anisotropy
+terms (gstat's <code>ang2</code>, <code>ang3</code>, <code>anis2</code>) change distances in x and y is
+an error. A <code>sac</code> fitted to residuals
 (<code>attr(sac, "detrended")</code> <code>TRUE</code>) is used as given, with a warning when
 it corrects response columns (see "Standard errors and design effects").</p></dd>
 
@@ -414,7 +418,9 @@ numeric response and predictor, <code>..neff_*</code> / <code>..df_*</code> / <c
 <code>cell_weight</code> (always), <code>deff_applied</code> and <code>deff_method</code> when a design
 effect was requested (any <code>deff</code> other than 1), and <code>cell_area</code> /
 <code>n_per_area</code> when <code>area = TRUE</code> ("Output columns" gives the order). An input column also called <code>n</code> is not allowed to
-shadow the count.</p>
+shadow the count. For a <code>units</code> column (<code><a href="https://r-spatial.github.io/sf/reference/geos_measures.html" class="external-link">sf::st_area()</a></code>'s output) the
+standard deviation, the standard error and the interval's bounds are
+plain numbers in the column's unit.</p>
 <p><code>deff_applied</code> is <code>TRUE</code> on every row when a design-effect correction
 was applied (exactly when the <code>"deff_applied"</code> attribute below is
 attached; under <code>"kish"</code>, when any standard-error column was corrected)
@@ -472,7 +478,8 @@ why), whether or not
 they were positive enough to apply, so a result with no <code>"deff_applied"</code>
 still says what the ICCs came out as.</p>
 <p>The ID column keeps its input type when <code>cells_sf</code>'s ID column and the
-summarised IDs already have the same class. When the classes differ, both
+summarised IDs already have the same class. When the classes differ, or
+both are ordered factors whose levels or their order differ, both
 are coerced to character in order to join (logged as a warning), and the
 returned ID column is therefore character. Whole numbers are written out
 in full for that (<code>"100000"</code>, never <code>"1e+05"</code>), so an integer and a

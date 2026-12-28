@@ -143,7 +143,9 @@ observation noise.  A <code>gwr_fit</code> and a <code>gam_fit</code> likewise g
 the standard error of the fitted value.  For the Bayesian predictive
 SD, the one that goes with
 prediction intervals and <code><a href="cv_bayes.html">cv_bayes()</a></code>'s calibration, pass
-<code>type = "predict"</code> as well.</p></dd>
+<code>type = "predict"</code> as well.  When a backend's draws fail on some
+rows, the surface has predictions only, with a warning of class
+<code>spatialkit_se_failed</code> that gives the cause.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -157,7 +159,10 @@ function sets itself and refuses here.</p></dd>
     <p>An <code>sf</code> POINT layer with a <code>.pred</code> column, and
 <code>.pred_se</code> when <code>se = TRUE</code> and the backend gives one.  A
 <code>.pred_se</code> column that a supplied <code>grid</code> carries from an
-earlier surface is removed when this call adds none.  For an
+earlier surface is removed when this call adds none, and a
+<code>.pred</code> column is replaced; when either is a predictor of the
+model, a warning of class <code>spatialkit_predictor_replaced</code> says so.
+For an
 auto-generated grid the resolution is attached as attribute
 <code>"cell_size"</code>.  For a user-supplied <code>grid</code> it is only whatever
 <code>"cell_size"</code> attribute that object already carried.  That is usually

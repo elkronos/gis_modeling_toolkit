@@ -350,7 +350,9 @@ kriged from all the others.</p>
 result carrying one (<code>attr(, "variogram_model")</code>); when <code>NULL</code>
 it is estimated here from the response.  The model families are the ones
 the package interprets elsewhere: exponential, spherical and Gaussian
-components with a nugget.  Anything else is refused by name.  A
+components with a nugget.  Anything else is refused by name, and so is a
+model whose 3-D anisotropy terms (<span class="pkg">gstat</span>'s <code>ang2</code>, <code>ang3</code>,
+<code>anis2</code>) change distances in x and y.  A
 model whose range was not identified (an <code>NA</code> estimate with the
 model attached) is used with a warning that says why it was refused, and
 the reason is kept as <code>attr(, "rejected_reason")</code>: a range past the

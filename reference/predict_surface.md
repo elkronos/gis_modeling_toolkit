@@ -91,7 +91,9 @@ predict_surface(
   give the standard error of the fitted value. For the Bayesian
   predictive SD, the one that goes with prediction intervals and
   [`cv_bayes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/cv_bayes.md)'s
-  calibration, pass `type = "predict"` as well.
+  calibration, pass `type = "predict"` as well. When a backend's draws
+  fail on some rows, the surface has predictions only, with a warning of
+  class `spatialkit_se_failed` that gives the cause.
 
 - ...:
 
@@ -104,10 +106,13 @@ predict_surface(
 An `sf` POINT layer with a `.pred` column, and `.pred_se` when
 `se = TRUE` and the backend gives one. A `.pred_se` column that a
 supplied `grid` carries from an earlier surface is removed when this
-call adds none. For an auto-generated grid the resolution is attached as
-attribute `"cell_size"`. For a user-supplied `grid` it is only whatever
-`"cell_size"` attribute that object already carried. That is usually
-`NULL`, and `NULL` for certain if the grid had to be re-projected, since
+call adds none, and a `.pred` column is replaced; when either is a
+predictor of the model, a warning of class
+`spatialkit_predictor_replaced` says so. For an auto-generated grid the
+resolution is attached as attribute `"cell_size"`. For a user-supplied
+`grid` it is only whatever `"cell_size"` attribute that object already
+carried. That is usually `NULL`, and `NULL` for certain if the grid had
+to be re-projected, since
 [`st_transform()`](https://r-spatial.github.io/sf/reference/st_transform.html)
 does not preserve custom attributes.
 

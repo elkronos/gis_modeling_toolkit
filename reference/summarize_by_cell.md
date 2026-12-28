@@ -54,7 +54,8 @@ summarize_by_cell(
   `assigned_points_sf` has no column of that name, the first of
   `"poly_id"`, `"polygon_id"` and `"cell_id"` it carries is used; the
   message that names the column shows only with `quiet = FALSE`. The
-  column of `cells_sf` is found as `cells_sf` says.
+  column of `cells_sf` is found as `cells_sf` says. It cannot have the
+  name of a column of the summary (such as `n` or `resp_mean_z`).
 
 - agg_funs:
 
@@ -86,8 +87,9 @@ summarize_by_cell(
   reported with a warning, since the join drops it with its points; a
   `cells_sf` with none of those columns, or one that is not an sf
   object, gives a warning and a plain data frame (an error with
-  `area = TRUE`). When NULL (default), a plain data.frame/tibble is
-  returned.
+  `area = TRUE`). Its geometry column cannot have the name of a column
+  of the summary (such as `n`) or of the ID column. When NULL (default),
+  a plain data.frame/tibble is returned.
 
 - deff:
 
@@ -209,9 +211,11 @@ summarize_by_cell(
   pure nugget: it is used, and gives a design effect of 1. A `sac` with
   no `variogram_model` attribute, such as a plain number or a `units`
   object, is a range without a correlation function, and is set aside
-  the same way. A `sac` fitted to residuals (`attr(sac, "detrended")`
-  `TRUE`) is used as given, with a warning when it corrects response
-  columns (see "Standard errors and design effects").
+  the same way. A model whose 3-D anisotropy terms (gstat's `ang2`,
+  `ang3`, `anis2`) change distances in x and y is an error. A `sac`
+  fitted to residuals (`attr(sac, "detrended")` `TRUE`) is used as
+  given, with a warning when it corrects response columns (see "Standard
+  errors and design effects").
 
 - deff_max_n:
 
@@ -359,7 +363,11 @@ numeric response and predictor, `..neff_*` / `..df_*` / `..ci_lo_*` /
 `cell_weight` (always), `deff_applied` and `deff_method` when a design
 effect was requested (any `deff` other than 1), and `cell_area` /
 `n_per_area` when `area = TRUE` ("Output columns" gives the order). An
-input column also called `n` is not allowed to shadow the count.
+input column also called `n` is not allowed to shadow the count. For a
+`units` column
+([`sf::st_area()`](https://r-spatial.github.io/sf/reference/geos_measures.html)'s
+output) the standard deviation, the standard error and the interval's
+bounds are plain numbers in the column's unit.
 
 `deff_applied` is `TRUE` on every row when a design-effect correction
 was applied (exactly when the `"deff_applied"` attribute below is
@@ -419,11 +427,12 @@ positive enough to apply, so a result with no `"deff_applied"` still
 says what the ICCs came out as.
 
 The ID column keeps its input type when `cells_sf`'s ID column and the
-summarised IDs already have the same class. When the classes differ,
-both are coerced to character in order to join (logged as a warning),
-and the returned ID column is therefore character. Whole numbers are
-written out in full for that (`"100000"`, never `"1e+05"`), so an
-integer and a double ID of the same cell still match.
+summarised IDs already have the same class. When the classes differ, or
+both are ordered factors whose levels or their order differ, both are
+coerced to character in order to join (logged as a warning), and the
+returned ID column is therefore character. Whole numbers are written out
+in full for that (`"100000"`, never `"1e+05"`), so an integer and a
+double ID of the same cell still match.
 
 With `estimate = "pooled"`, each numeric column `v` with its prefix
 (`resp_` or `pred_`) gains `..pooled_<prefix><v>` (the pooled value),

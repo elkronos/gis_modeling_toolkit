@@ -69,7 +69,10 @@ without a CRS when it had none and the lon/lat test declined it (see
   returned as it is, without the test, which is how a
   [`predict()`](https://rdrr.io/r/stats/predict.html) method replays a
   fit's decision so that a subset of the training rows is not judged
-  differently from the whole.
+  differently from the whole. An object given `target_crs` without
+  reprojection gets no new record: one it already carries becomes
+  `"none"` under a projected target and is kept under one in longitude
+  and latitude.
 
 ## Details
 

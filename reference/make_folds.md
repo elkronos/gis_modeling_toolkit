@@ -204,9 +204,11 @@ make_folds(
   set. Like `block_size` it is in the units of the CRS the folds are
   built in (`params$crs`), which for lon/lat input is the metre CRS
   [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
-  chooses: 0.1 means 0.1 m, not 0.1 degrees. A neighbour at the buffer
-  distance is excluded. A buffer that excludes no neighbour from any
-  fold makes the scheme plain leave-one-out, with a warning.
+  chooses: 0.1 means 0.1 m, not 0.1 degrees. On a layer that covers the
+  globe it is in great-circle metres (see "Layers that cover the
+  globe"). A neighbour at the buffer distance is excluded. A buffer that
+  excludes no neighbour from any fold makes the scheme plain
+  leave-one-out, with a warning.
 
 - min_train:
 
@@ -329,7 +331,8 @@ where there is one, otherwise the CRS's input definition). Every length
 in `params` (`block_size`, `sac_range`, `buffer`, `median_buffer`) is in
 that CRS's units, which for lon/lat input is a CRS
 [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
-chose, not one you passed.
+chose, not one you passed. Where `crs` is `"EPSG:4326"` they are
+great-circle metres (see "Layers that cover the globe").
 
 For `"block_kfold"` the block design comes with the folds:
 
@@ -725,6 +728,42 @@ balanced by construction (fold sizes differ by at most one);
 `"buffered_loo"` and `"nndm"` hold out one point per fold;
 `"leave_location_out"` gives each fold the same number of locations (to
 within one), so folds differ by as much as the locations' sizes do.
+
+## Layers that cover the globe
+
+A lon/lat layer that no local projection fits (samples around the globe)
+is projected to EPSG:3857, Web Mercator, by
+[`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md).
+Lengths there are not true metres: they are 1/cos(latitude) times too
+long, 2 times at 60 degrees, and longitude 180 cuts them, so two points
+on either side of it read almost the Earth's circumference apart.
+
+`"buffered_loo"`, `"nndm"` and `"knndm"` do not use that projection for
+such a layer. They measure great-circle distances in metres, also across
+longitude 180 and over the poles, on the sphere
+[`sf::st_distance()`](https://r-spatial.github.io/sf/reference/geos_measures.html)
+uses for lon/lat layers (within about 0.6% of the distance on the
+ellipsoid). `buffer`, `phi` and every distance in `params` are then
+great-circle metres, and `params$crs` is `"EPSG:4326"`.
+[`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md)
+measures the same distances on such a layer.
+
+Blocks are cells of a flat grid and stay in Web Mercator, so with
+`block_size` or `auto_range` the folds raise a warning of class
+`spatialkit_global_distances`. So does
+[`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md),
+whose range is then a length in Web Mercator, mostly longer than the
+true one, and not a `buffer` in great-circle metres: given as `buffer`
+or `phi` it is used as it stands, with a warning of the same class.
+Split the layer into regions, or project it first to a CRS whose
+distances suit it.
+
+A layer that only straddles longitude 180, or circles a pole, gets a
+projection centred on it and raises no warning. Its distances are near
+true close to the centre and less so away from it: in the projection
+centred on a pole they read at the equator up to 29% too short or 41%
+too long, depending on the direction, so a `buffer` on a hemisphere-wide
+layer is approximate.
 
 ## Numerical tolerances
 

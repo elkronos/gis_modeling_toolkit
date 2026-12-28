@@ -208,6 +208,25 @@ blocks.
 Raised by <code><a href="make_folds.html">make_folds()</a></code> too, for an argument its <code>method</code> does not
 read, such as <code>block_size</code> or <code>group_var</code> with the default
 <code>"random_kfold"</code>: name the <code>method</code> that reads it.</p></li>
+<li><p><code>spatialkit_fold_info_types</code>. Raised by <code><a href="cv_spatial.html">cv_spatial()</a></code>. The
+<code>fold_info_fn</code> returned a value or a <code>..per_row</code> column of a different
+type from fold to fold, so the column is returned as character. Return
+one type on every fold. Fields: <code>columns</code>.</p></li>
+<li><p><code>spatialkit_fold_test_repeated</code>. Raised by every <code>cv_*()</code> function,
+<code><a href="compare_models_cv.html">compare_models_cv()</a></code> and <code><a href="fold_separation.html">fold_separation()</a></code>. A supplied fold names a
+row more than once in <code>test</code>; the row is held out and scored once.
+Remove the repeats, or put them in different folds for repeated
+cross-validation. Fields: <code>folds</code> and <code>n_repeats</code>.</p></li>
+<li><p><code>spatialkit_global_distances</code>. Raised by <code><a href="make_folds.html">make_folds()</a></code> when
+<code>block_size</code> or <code>auto_range</code> sizes the blocks, or <code>buffer</code> or <code>phi</code> is a
+range measured in Web Mercator, by <code><a href="estimate_sac_range.html">estimate_sac_range()</a></code>
+and <code><a href="cv_block_size_sweep.html">cv_block_size_sweep()</a></code>, by <code><a href="fold_separation.html">fold_separation()</a></code> when the range it is
+given is a length in Web Mercator, and by the <code>cv_*()</code> functions,
+<code><a href="compare_models_cv.html">compare_models_cv()</a></code> and <code><a href="model_outcomes.html">model_outcomes()</a></code> when they build blocks of a
+size in CRS units. No local projection fits the lon/lat layer, or the
+lon/lat <code>boundary</code> it takes its CRS from, so
+distances are measured in Web Mercator and are not true metres. See
+"Layers that cover the globe" in <code><a href="make_folds.html">make_folds()</a></code>.</p></li>
 <li><p><code>spatialkit_gp_adequacy</code>. Raised by <code><a href="fit_bayesian_spatial_model.html">fit_bayesian_spatial_model()</a></code>,
 <code><a href="cv_bayes.html">cv_bayes()</a></code> and <code><a href="cv_spatial.html">cv_spatial()</a></code>. The basis of the Bayesian GP is too
 coarse: the posterior asks for a shorter length-scale than it resolves,
@@ -279,7 +298,9 @@ be loaded or <span class="pkg">Matrix</span> is not installed, so <code>moran_i<
 are <code>NA</code> there. Install <span class="pkg">Matrix</span>, or reinstall <span class="pkg">FNN</span>. Fields:
 <code>limit</code>, <code>levels</code> and <code>missing</code>.</p></li>
 <li><p><code>spatialkit_new_levels</code>. Raised by <code><a href="spatial_fit-predict.html">predict.bayesian_fit()</a></code> and
-<code><a href="spatial_fit-predict.html">predict.gam_fit()</a></code>. Rows carry a level of a categorical predictor that the model was not fitted with,
+<code><a href="spatial_fit-predict.html">predict.gam_fit()</a></code>, and by <code><a href="spatial_fit-fitted.html">fitted.bayesian_fit()</a></code>
+on a copy of a fit given other data. Rows carry a level of a categorical
+predictor that the model was not fitted with,
 so their predictions are <code>NA</code>. The warning names the predictor, the
 levels and the number of rows.</p></li>
 <li><p><code>spatialkit_nndm_out_of_reach</code>. Raised by <code><a href="make_folds.html">make_folds()</a></code> with <code>method = "nndm"</code> or <code>"knndm"</code>. The prediction points sit nearer to the data than
@@ -371,6 +392,12 @@ The pooled columns (in a profile, <code>loo</code>, <code>loo_se</code> and <cod
 <li><p><code>spatialkit_predict_failed</code>. Raised by <code><a href="spatial_fit-predict.html">predict.bayesian_fit()</a></code>. The
 posterior draw failed, and every prediction is <code>NA</code>. The message gives
 the cause.</p></li>
+<li><p><code>spatialkit_predictor_replaced</code>. Raised by <code><a href="area_of_applicability.html">area_of_applicability()</a></code>
+and <code><a href="predict_surface.html">predict_surface()</a></code>. A predictor of the model is named like a column
+the function adds (<code>DI</code>, <code>DI_location</code>, <code>AOA</code>; <code>.pred</code>, <code>.pred_se</code>), so
+the returned layer no longer holds its values. The results are right;
+do not call <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> on that layer, or refit with the predictor
+renamed. Fields: <code>columns</code>.</p></li>
 <li><p><code>spatialkit_repeated_locations</code>. Raised by <code><a href="summarize_by_cell.html">summarize_by_cell()</a></code> with
 <code>obs_level</code> and <code><a href="resolution_profile.html">resolution_profile()</a></code> with an <code>estimate</code>. Rows share a
 location, so the interval or <code>loo</code> describes a further observation at a
@@ -415,6 +442,10 @@ or drop those rows. Fields: <code>rows</code> and <code>n</code>.</p></li>
 standard deviation is beyond the largest double, so its <code>..sd_*</code> is
 <code>Inf</code> and its standard errors and interval are <code>NA</code>. Divide the column
 by a power of ten. Fields: <code>columns</code> and <code>cells</code>.</p></li>
+<li><p><code>spatialkit_se_failed</code>. Raised by <code><a href="predict_surface.html">predict_surface()</a></code> with <code>se = TRUE</code>.
+The <code>predict(draws = TRUE)</code> method of a backend failed on some rows, so
+the surface has no <code>.pred_se</code>. The message gives the cause. Fields:
+<code>rows</code>, the first and last row of the chunk that failed.</p></li>
 <li><p><code>spatialkit_size_not_reached</code>. Raised by <code><a href="resolution_profile.html">resolution_profile()</a></code>,
 <code><a href="select_resolution.html">select_resolution()</a></code> and <code><a href="get_voronoi_seeds.html">get_voronoi_seeds()</a></code>. A size does not give
 the count it asks for (fewer than two cells, or more than k-means can
@@ -462,7 +493,8 @@ points nearer the origin, or pass <code>boundary</code>.</p></li>
 <code><a href="ensure_stable_poly_id.html">ensure_stable_poly_id()</a></code>, <code><a href="predict_surface.html">predict_surface()</a></code> and
 <code><a href="area_of_applicability.html">area_of_applicability()</a></code>. A layer that mixes XY and XYZ (or XYM)
 geometries came back in XY, or <code><a href="coerce_to_points.html">coerce_to_points()</a></code> reduced geometries
-that carry M in x and y. See "Mixed dimensions, Z and M" in
+that carry M in x and y, or dropped Z from the points of a layer because
+only some of them had one. See "Mixed dimensions, Z and M" in
 <a href="spatialkit-geometry.html">spatialkit-geometry</a>. Fields: <code>rows</code>, the rows that carried Z or M.</p></li>
 </ul></div>
     <div class="section level2">

@@ -29,6 +29,10 @@ voronoi_seeds_random(boundary, k, set_seed = NULL)
   [`get_voronoi_seeds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/get_voronoi_seeds.md)
   describes, with `k` as the number of points asked for; the error for a
   boundary that would take too many draws says to ask for fewer seeds.
+  One in longitude and latitude that crosses longitude 180 is sampled on
+  both sides, and the seeds have longitudes from -180 to 180. One round
+  a pole is sampled up to the pole, and a single box 360 degrees wide
+  (that of the whole globe) between its two parallels.
 
 - k:
 
