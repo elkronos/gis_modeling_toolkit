@@ -8485,7 +8485,7 @@ make_folds <- function(points_sf, k,
 # as -180, and a pole under any longitude, is one point.
 .sphere_xyz <- function(ll) {
   lon <- ll[, 1L]
-  wide <- abs(lon) > 180
+  wide <- which(abs(lon) > 180)      # rows without a location are NA
   lon[wide] <- (lon[wide] + 180) %% 360 - 180
   lon <- lon / 180; lat <- ll[, 2L] / 180
   unname(cbind(cospi(lat) * cospi(lon), cospi(lat) * sinpi(lon), sinpi(lat)) * .SPHERE_R)
