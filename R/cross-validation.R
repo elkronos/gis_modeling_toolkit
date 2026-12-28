@@ -36,7 +36,8 @@
   # keep_idx is the data's ..row_id.  A duplicate there means match() will
   # send every fold entry for that ID to its first row: the others are never
   # scored, and can sit in train and test at once.
-  if (anyDuplicated(keep_idx))
+  # any(duplicated()): anyDuplicated() has no bit64 method (.int64_row_ids()).
+  if (any(duplicated(keep_idx)))
     stop(sprintf(paste0("cross-validation: `..row_id` has %d duplicated ",
                         "value(s). Row IDs are what fold splits are made of, so ",
                         "every row needs its own; drop the column to have the ",
@@ -134,7 +135,9 @@
   unknown_ids <- vector("list", length(folds))
   for (j in seq_along(folds)) {
     f <- folds[[j]]
-    ov <- intersect(f$train, f$test)
+    # Not intersect(): it reads integer64 IDs of 2^53 and more, which stay
+    # integer64 (.int64_row_ids()), by their bytes, and took two for one.
+    ov <- unique(f$train[f$train %in% f$test])
     if (length(ov))
       stop(sprintf(paste0("cross-validation: fold %d has %d row ID(s) in BOTH ",
                           "its train and test sets (e.g. %s). A fold that ",
@@ -183,9 +186,11 @@
   # applied to all 90 rows scored 45 of them and reported attempted =
   # succeeded = 3 with nothing said.  Those rows enter no fit and no score,
   # and a caller who did not intend that needs to hear it as an R condition.
-  covered <- unique(unlist(lapply(remapped, function(f) c(f$train, f$test)),
-                           use.names = FALSE))
-  orphan  <- setdiff(keep_idx, covered)
+  # By position: unlist() and setdiff() drop the class of integer64 IDs.
+  covered <- unlist(lapply(remapped, function(f)
+    c(match(f$train, keep_idx), match(f$test, keep_idx))), use.names = FALSE)
+  orphan  <- keep_idx[setdiff(seq_along(keep_idx), covered)]
+  if (is.factor(orphan)) orphan <- as.character(orphan)
   if (length(orphan))
     .warn_and_log(paste0("cross-validation: %d of %d rows in the data are ",
                          "named by no fold (e.g. row ID %s). They enter no ",
@@ -259,7 +264,7 @@
            "row ID %s). Each row is held out once per fold; the %d repeat(s) ",
            "are left out."),
     caller, length(bad), format(fold_ids[bad[1L]]),
-    format(tests[[bad[1L]]][anyDuplicated(tests[[bad[1L]]])]), sum(extra),
+    format(tests[[bad[1L]]][which(duplicated(tests[[bad[1L]]]))[1L]]), sum(extra),
     data = list(folds = fold_ids[bad], n_repeats = sum(extra)))
   invisible(TRUE)
 }
@@ -785,7 +790,8 @@
   ids <- data_sf[["..row_id"]]
   lapply(levels(f), function(lv) {
     te <- ids[f == lv]
-    list(train = setdiff(ids, te), test = te)
+    # Not setdiff(), which lost integer64 IDs (.remap_folds()).
+    list(train = ids[!(ids %in% te)], test = te)
   })
 }
 
@@ -10549,7 +10555,8 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
 #' @keywords internal
 #' @noRd
 .check_row_ids <- function(id, caller) {
-  if (anyDuplicated(id))
+  # any(duplicated()): anyDuplicated() has no bit64 method (.int64_row_ids()).
+  if (any(duplicated(id)))
     stop(sprintf(paste0("%s(): `..row_id` has %d duplicated value(s). ",
                         "Row IDs are what fold splits are made of, so every row ",
                         "needs its own; drop the column to let %s() ",

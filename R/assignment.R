@@ -4719,7 +4719,9 @@ summarize_by_cell <- function(assigned_points_sf,
         # for 30 points; 46 for 23 after st_cast(., "POLYGON") split a
         # multi-part cell and each piece kept its poly_id).  Nothing checked
         # it, and the inflated total is easy to mistake for a real count.
-        if (anyDuplicated(cells_slim[[cells_id]]))
+        # any(duplicated()), not anyDuplicated(): bit64 has no method for the
+        # latter, which took distinct negative integer64 IDs for one.
+        if (any(duplicated(cells_slim[[cells_id]])))
           .warn_and_log(paste0("summarize_by_cell(): `cells_sf$%s` has %d ",
                                "duplicated value(s), so each summary row is ",
                                "repeated once per matching cell and totals such ",

@@ -2525,7 +2525,7 @@ compare_models_cv <- function(
   # (repeated k-fold), and a model that lost it in one of them still has the
   # row's ID.
   repeated <- any(vapply(cv_results, function(r)
-    is.data.frame(r$predictions) && anyDuplicated(r$predictions$`..row_id`) > 0L,
+    is.data.frame(r$predictions) && any(duplicated(r$predictions$`..row_id`)),
     logical(1)))
   pred_key <- function(pr)
     if (repeated) paste(pr$fold, .id_as_character(pr$`..row_id`)) else pr$`..row_id`
