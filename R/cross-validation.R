@@ -5800,10 +5800,23 @@ print.sac_range <- function(x, ...) {
 #' project it first to a CRS whose distances suit it.
 #'
 #' A layer that only straddles longitude 180, or circles a pole, gets a
-#' projection centred on it and raises no warning.  Its distances are near true
-#' close to the centre and less so away from it: in the projection centred on a
-#' pole they read at the equator up to 29% too short or 41% too long, depending
-#' on the direction, so a `buffer` on a hemisphere-wide layer is approximate.
+#' projection centred on it and raises no warning.  The distances of a
+#' projection are near true close to its centre and less so away from it.
+#' [ensure_projected()] measures the largest error between pairs of points
+#' sampled from the layer (`distance_error` in the attribute `crs_choice` of
+#' its result).  Where that error is over 10%, `"buffered_loo"`, `"nndm"`,
+#' `"knndm"` and [fold_separation()] measure great-circle distances, as above;
+#' up to 10% they measure in the projection.  Evenly spread points over the
+#' contiguous United States, Europe, Africa or either polar cap score 1% to 8%.
+#' Points over a hemisphere, or the Atlantic or the Pacific with its coasts,
+#' score 16% to 45%, and over all of Asia about 10% to 32%.  North America from
+#' Alaska to Panama scores 5% to 15%, so there the points sampled decide.
+#'
+#' Blocks on such a wide layer stay cells of a grid in its projection, and
+#' [estimate_sac_range()] gives a length in it, both without a warning.  That
+#' range, given as `buffer` or `phi`, or to [fold_separation()], is read as
+#' great-circle metres.  One measured in Web Mercator is treated as on a layer
+#' that covers the globe.
 #'
 #' @section Numerical tolerances:
 #' A point on the edge two grid cells share goes to the lower one, the cell
@@ -5953,8 +5966,8 @@ print.sac_range <- function(x, ...) {
 #'   training set.  Like `block_size` it is in the units of the CRS the folds
 #'   are built in (`params$crs`), which for lon/lat input is the metre CRS
 #'   [ensure_projected()] chooses: 0.1 means 0.1 m, not 0.1 degrees.  On a
-#'   layer that covers the globe it is in great-circle metres (see "Layers
-#'   that cover the globe").  A
+#'   layer that covers the globe, or is nearly as wide, it is in great-circle
+#'   metres (see "Layers that cover the globe").  A
 #'   neighbour at the buffer distance is excluded.  A buffer that excludes no
 #'   neighbour from any fold makes the scheme plain leave-one-out, with a
 #'   warning.
@@ -6401,17 +6414,30 @@ make_folds <- function(points_sf, k,
   # the rows above are.  Only `pts` is read after this, so its rows are the
   # ones the folds name.
   .projected_located <- function(label) {
+    planar <- NULL
     pts <- ensure_projected(points_sf)
     global <- .in_global_crs(points_sf, pts)
+    why <- "no local projection fits the extent of this lon/lat layer"
     if (method == "block_kfold")
       .warn_global_distances(points_sf, pts, "make_folds",
         if (is.null(blocks)) .block_distance_what(block_size, auto_range))
     # The other methods read distances and lay no grid, so on a layer no
-    # local projection fits they are measured on the sphere (.sphere_xyz()).
-    else if (global) {
+    # local projection fits, or whose projection is off by more than
+    # .WIDE_DISTANCE_ERROR, they are measured on the sphere (.sphere_xyz()).
+    else if (.on_great_circles(points_sf, pts)) {
+      if (global)
+        .log_info(paste0("make_folds(%s): no local projection fits this layer, so ",
+                         "distances are measured along great circles, in metres."), label)
+      else {
+        why <- .WIDE_WHY
+        .log_info(paste0("make_folds(%s): distances in the local projection of this ",
+                         "layer are off by up to %.1f%%, so they are measured along ",
+                         "great circles instead, in metres."),
+                  label, 100 * .chosen_distance_error(attr(pts, "crs_choice")))
+      }
+      global <- TRUE
+      planar <- sf::st_crs(pts)
       pts <- .lonlat_of_global(points_sf, pts)
-      .log_info(paste0("make_folds(%s): no local projection fits this layer, so ",
-                       "distances are measured along great circles, in metres."), label)
     }
     off <- !.located_rows(pts)
     if (any(off)) {
@@ -6428,7 +6454,9 @@ make_folds <- function(points_sf, k,
     len <- switch(method, block_kfold = "block_size", buffered_loo = "buffer",
                   nndm = "phi")
     if (!is.null(len) && is.null(blocks))
-      .warn_range_other_crs(get(len), len, pts, label, global)
+      .warn_range_other_crs(get(len), len, pts, label, global, why)
+    # For prediction points without a CRS (.to_measured_crs()).
+    if (!is.null(planar)) attr(pts, "planar_crs") <- planar
     pts
   }
 
@@ -8524,16 +8552,69 @@ make_folds <- function(points_sf, k,
     isTRUE(sf::st_crs(after) == sf::st_crs(3857))
 
 
+# The worst-case relative distance error (.crs_distance_error()) above which a
+# local projection is not used to measure folds on a lon/lat layer: they are
+# then measured along great circles.  Documented in ?make_folds, "Layers that
+# cover the globe".  Europe and Africa score 1 to 8 percent, North America 5
+# to 15, all of Asia about 10 to 32, and both hemispheres and the Atlantic with
+# its coasts 16 or more.
+.WIDE_DISTANCE_ERROR <- 0.10
+.WIDE_WHY <- sprintf(paste0("distances in the local projection of this lon/lat ",
+                            "layer are off by more than %g percent"),
+                     100 * .WIDE_DISTANCE_ERROR)
+
+# That error of the projection chosen, from the `candidates` of
+# .pick_local_projected_crs(); NA where none was measured.
+.chosen_distance_error <- function(candidates) {
+  if (!is.data.frame(candidates)) return(NA_real_)
+  as.numeric(candidates$distance_error[candidates$chosen %in% TRUE])[1L]
+}
+
+
+#' Are distances on a layer measured along great circles?
+#'
+#' On a lon/lat layer no local projection fits, and on one whose local
+#' projection is off by more than \code{.WIDE_DISTANCE_ERROR}: in the folds
+#' of \code{make_folds()} that lay no grid, and in \code{fold_separation()}.
+#'
+#' @param before The layer as given.
+#' @param after \code{ensure_projected(before)}, or \code{NULL} to have the
+#'   projection looked up here, with nothing logged.
+#' @return \code{TRUE} or \code{FALSE}: \code{FALSE} for a layer the caller
+#'   projected, and where the error could not be measured.
+#' @keywords internal
+#' @noRd
+.on_great_circles <- function(before, after = NULL) {
+  if (is.null(after)) {
+    before <- .xy_if_mixed(before)
+    if (is.null(.crs_or_null(before)) && !identical(attr(before, "crs_assumed"), "none") &&
+        isTRUE(.looks_like_lonlat(before)$lonlat))
+      before <- sf::st_set_crs(before, 4326)
+    if (!.is_longlat(before)) return(FALSE)
+    pick <- .log_muted(.pick_local_projected_crs(before))
+    return(isTRUE(pick$crs == sf::st_crs(3857)) ||
+             isTRUE(.chosen_distance_error(pick$candidates) > .WIDE_DISTANCE_ERROR))
+  }
+  # A projected layer, or one left without a CRS, can carry the `crs_choice`
+  # of an earlier call.
+  .in_global_crs(before, after) ||
+    ((.is_longlat(before) || is.null(.crs_or_null(before))) &&
+       !is.null(.crs_or_null(after)) &&
+       isTRUE(.chosen_distance_error(attr(after, "crs_choice")) > .WIDE_DISTANCE_ERROR))
+}
+
+
 #' A layer in longitude and latitude, for distances on the sphere
 #'
-#' Taken from the layer as given and not moved back from its copy in
-#' EPSG:3857, which would round the coordinates.  A row that copy has no
+#' Taken from the layer as given and not moved back from its projected
+#' copy, which would round the coordinates.  A row that copy has no
 #' location for (a latitude beyond 90) is empty here too, so the rows left
 #' out are the same.
 #'
 #' @param x An sf POINT layer, as given.
-#' @param moved The same rows in EPSG:3857: a CRS-less \code{x} was taken for
-#'   degrees, or for EPSG:3857, on the way there, and is read alike here.
+#' @param moved The same rows projected: a CRS-less \code{x} was taken for
+#'   degrees, or for the CRS of \code{moved}, on the way there, and is read
+#'   alike here.
 #' @return \code{x} in EPSG:4326.
 #' @keywords internal
 #' @noRd
@@ -8541,7 +8622,7 @@ make_folds <- function(points_sf, k,
   gone <- which(!.located_rows(moved))
   if (is.null(.crs_or_null(x)))
     x <- if (isTRUE(.looks_like_lonlat(x)$lonlat)) sf::st_set_crs(x, 4326) else
-      sf::st_set_crs(x, 3857)
+      sf::st_set_crs(x, sf::st_crs(moved))
   if (length(gone)) x <- .empty_unlocated(x, gone, lat = TRUE)
   # A CRS equal to EPSG:4326 can go by another name (OGC:CRS84, "WGS 84"), and
   # the folds record the name.  The name is changed and no coordinate moved.
@@ -8553,14 +8634,22 @@ make_folds <- function(points_sf, k,
 #' Prediction points in the CRS the data points are measured in
 #'
 #' @param x The prediction points, an sf POINT layer.
-#' @param pts The data points, in the measuring CRS.
+#' @param pts The data points, in the measuring CRS.  In longitude and
+#'   latitude, their attribute \code{planar_crs} is the projection of the
+#'   layer, which is stamped on an \code{x} that has no CRS and is not in
+#'   degrees.  Any other \code{x} goes by EPSG:3857, which places every
+#'   latitude up to 90, so no prediction point far from the data is lost.
 #' @param caller Calling function name, for the warnings.
 #' @return \code{x} in the CRS of \code{pts}.
 #' @keywords internal
 #' @noRd
 .to_measured_crs <- function(x, pts, caller) {
   ll <- .is_longlat(pts)
-  out <- .transform_or_stamp(x, if (ll) sf::st_crs(3857) else sf::st_crs(pts),
+  via <- if (!ll) sf::st_crs(pts)
+         else if (is.null(.crs_or_null(x)) && !isTRUE(.looks_like_lonlat(x)$lonlat))
+           attr(pts, "planar_crs") %||% sf::st_crs(3857)
+         else sf::st_crs(3857)
+  out <- .transform_or_stamp(x, via,
                              what = "prediction_points", caller = caller)
   if (ll) .lonlat_of_global(x, out) else out
 }
@@ -9228,7 +9317,10 @@ make_folds <- function(points_sf, k,
 #' straddles 180, or circles a pole, gets a projection of its own and is not
 #' warned about, nor is data the caller projected.  A regional layer that took
 #' EPSG:3857 from a lon/lat \code{boundary} covering the globe is warned about
-#' in words that name the boundary.
+#' in words that name the boundary.  A layer whose own projection is off by
+#' more than \code{.WIDE_DISTANCE_ERROR} is warned about only where
+#' \code{given_crs} is EPSG:3857: its folds and their separation are
+#' otherwise measured on the sphere, and its blocks in that projection.
 #'
 #' @param before The layer as given.
 #' @param after The layer once projected.
@@ -9254,8 +9346,11 @@ make_folds <- function(points_sf, k,
   # With nothing else to take a CRS from, EPSG:3857 is the layer's own.
   own <- if (is.null(boundary) && is.null(given_crs)) TRUE else
     .fits_only_global_crs(before)
+  wide <- isFALSE(own) && !is.null(given_crs) && .on_great_circles(before)
+  if (wide) own <- TRUE
   if (is.na(own) || (!own && is.null(boundary))) return(invisible(FALSE))
-  why <- if (own) "no local projection fits the extent of this lon/lat layer" else
+  why <- if (wide) paste(.WIDE_WHY, "and the range given is a length in EPSG:3857", sep = ", ")
+  else if (own) "no local projection fits the extent of this lon/lat layer" else
     paste0("the data take their projection from `boundary`, and no local ",
            "projection fits its lon/lat extent")
   fix <- if (!own)
@@ -9290,8 +9385,8 @@ make_folds <- function(points_sf, k,
 #'
 #' Where on the layer the range was estimated is not known, and a projection
 #' fitted to one region is far off elsewhere.  So the two CRSs are compared at
-#' the place on the layer where they agree best, and on a layer no local
-#' projection fits by their units alone: a range in metres from one region's
+#' the place on the layer where they agree best, and on a layer measured
+#' along great circles by their units alone: a range in metres from one region's
 #' own projection is a length in great-circle metres.  Web Mercator is the
 #' exception, being long almost everywhere: it is compared at the centre, and
 #' always warned about on such a layer.
@@ -9302,11 +9397,13 @@ make_folds <- function(points_sf, k,
 #'   when that is along great circles (\code{.lonlat_of_global()}).
 #' @param label The method.
 #' @param global Whether no local projection fits the layer
-#'   (\code{.in_global_crs()}).
+#'   (\code{.in_global_crs()}), or it is measured along great circles
+#'   (\code{.on_great_circles()}).
+#' @param why Why it is, for the message.
 #' @return \code{TRUE}, invisibly, when it warned.
 #' @keywords internal
 #' @noRd
-.warn_range_other_crs <- function(x, arg, pts, label, global) {
+.warn_range_other_crs <- function(x, arg, pts, label, global, why) {
   from <- attr(x, "crs")
   to   <- .crs_or_null(pts)
   if (!inherits(from, "crs") || is.na(from) || is.null(to) || isTRUE(from == to) ||
@@ -9319,13 +9416,12 @@ make_folds <- function(points_sf, k,
     .warn_classed(
       "spatialkit_global_distances",
       paste0("make_folds(%s): `%s` is a range measured in EPSG:3857 (Web Mercator), ",
-             "and no local projection fits the extent of this lon/lat layer, so the ",
-             "folds are measured along great circles, in metres. The number (%s) is ",
-             "used as given, and Web Mercator lengths read 1/cos(latitude) times too ",
+             "and %s, so the folds are measured along great circles, in metres. ",
+             "The number (%s) is used as given, and Web Mercator lengths read 1/cos(latitude) times too ",
              "long (2 times at 60 degrees). Give `%s` as a plain number of ",
              "great-circle metres (as.numeric() drops the CRS), or split the layer ",
              "into regions."),
-      label, arg, .fmt_len(r), arg)
+      label, arg, why, .fmt_len(r), arg)
     return(invisible(TRUE))
   }
   same <- function(there) is.finite(there) & abs(there / r - 1) <= 0.05

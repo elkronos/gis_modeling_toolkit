@@ -32,11 +32,14 @@ that CRS, whatever CRS \code{data_sf} is in.  A bare number is taken to be in
 the units the distances are otherwise measured in: those of \code{data_sf} if
 it is projected, and for lon/lat input metres, in the CRS
 \code{\link[=ensure_projected]{ensure_projected()}} chooses (as for the \code{block_size} of \code{\link[=make_folds]{make_folds()}}),
-not degrees.  A \code{units} object is refused.  On a layer that covers the globe
-(see that section of \code{\link[=make_folds]{make_folds()}}) the distances are great-circle metres, and
-a bare number is read as such; an \code{\link[=estimate_sac_range]{estimate_sac_range()}} result is a
-length in Web Mercator there, so the distances are measured in it too,
-with a warning.}
+not degrees.  A \code{units} object is refused.  On a lon/lat layer
+that covers the globe, or whose local projection is off by more than 10\%
+(see "Layers that cover the globe" in \code{\link[=make_folds]{make_folds()}}), the distances are
+great-circle metres, and \code{sac} is read in metres: a bare number as it is, and
+a range that records another projected CRS as a length, converted from the
+unit of that CRS.  Only a range measured in Web Mercator, as
+\code{\link[=estimate_sac_range]{estimate_sac_range()}} gives on a layer that covers the globe, has the
+distances measured in Web Mercator too, with a warning.}
 
 \item{prediction_points}{Optional sf or sfc layer of the locations the
 model will predict at: the grid from \code{\link[=predict_surface]{predict_surface()}}, or a grid over
@@ -86,7 +89,7 @@ the range), or the spherical model when the range comes from an
 
 Attributes: \code{method}, \code{sac_range}, \code{range_model},
 \code{crs} (the CRS the distances were measured in; \code{"EPSG:4326"} for
-great-circle metres on a layer that covers the globe),
+great-circle metres on a layer that covers the globe or is nearly as wide),
 \code{n_unknown_ids} (the number of distinct rows the folds name that
 \code{data_sf} does not have, each counted once however many folds
 mention it, as in the \code{cv_*()} field of the same name),

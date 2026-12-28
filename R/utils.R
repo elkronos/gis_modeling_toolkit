@@ -399,12 +399,23 @@
 # an R warning too; see .sk_console_appender() in zzz.R.
 .sk_log_state <- new.env(parent = emptyenv())
 .sk_log <- function(level, msg, raising = FALSE) {
+  if (isTRUE(.sk_log_state$muted)) return(invisible(msg))
   .sk_log_state$raising <- raising
   on.exit(.sk_log_state$raising <- FALSE, add = TRUE)
   tryCatch(logger::log_level(level, logger::skip_formatter(msg),
                              namespace = "spatialkit"),
            error = function(e) NULL)
   invisible(msg)
+}
+
+
+# `expr` without its log lines, for a question asked on the way to a result:
+# the call that acts on the answer logs its own.
+.log_muted <- function(expr) {
+  was <- .sk_log_state$muted
+  .sk_log_state$muted <- TRUE
+  on.exit(.sk_log_state$muted <- was, add = TRUE)
+  force(expr)
 }
 
 

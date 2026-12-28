@@ -99,11 +99,14 @@
 #'   the units the distances are otherwise measured in: those of `data_sf` if
 #'   it is projected, and for lon/lat input metres, in the CRS
 #'   [ensure_projected()] chooses (as for the `block_size` of [make_folds()]),
-#'   not degrees.  A `units` object is refused.  On a layer that covers the globe
-#'   (see that section of [make_folds()]) the distances are great-circle metres, and
-#'   a bare number is read as such; an [estimate_sac_range()] result is a
-#'   length in Web Mercator there, so the distances are measured in it too,
-#'   with a warning.
+#'   not degrees.  A `units` object is refused.  On a lon/lat layer
+#'   that covers the globe, or whose local projection is off by more than 10%
+#'   (see "Layers that cover the globe" in [make_folds()]), the distances are
+#'   great-circle metres, and `sac` is read in metres: a bare number as it is, and
+#'   a range that records another projected CRS as a length, converted from the
+#'   unit of that CRS.  Only a range measured in Web Mercator, as
+#'   [estimate_sac_range()] gives on a layer that covers the globe, has the
+#'   distances measured in Web Mercator too, with a warning.
 #' @param prediction_points Optional sf or sfc layer of the locations the
 #'   model will predict at: the grid from [predict_surface()], or a grid over
 #'   the region of interest (`sf::st_make_grid(region, what = "centers")`).
@@ -150,7 +153,7 @@
 #'
 #'   Attributes: \code{method}, \code{sac_range}, \code{range_model},
 #'   \code{crs} (the CRS the distances were measured in; \code{"EPSG:4326"} for
-#'   great-circle metres on a layer that covers the globe),
+#'   great-circle metres on a layer that covers the globe or is nearly as wide),
 #'   \code{n_unknown_ids} (the number of distinct rows the folds name that
 #'   \code{data_sf} does not have, each counted once however many folds
 #'   mention it, as in the \code{cv_*()} field of the same name),
@@ -274,16 +277,29 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
   if (!all(sf::st_geometry_type(pts, by_geometry = TRUE) == "POINT"))
     pts <- .xy_if_mixed(.pointize_auto(pts, "fold_separation", "`data_sf`"))
   given <- pts
+  # On a wide lon/lat layer make_folds() measures along great circles, in
+  # metres, and so does this, whatever projection the range was estimated in:
+  # the range is a length, and is read in metres.  Only a range in EPSG:3857,
+  # whose lengths depend on the latitude, keeps the distances in its CRS.
+  if (!is.null(rng_crs) && !isTRUE(rng_crs == sf::st_crs(3857)) &&
+      .on_great_circles(given)) {
+    m <- .crs_unit_metres(rng_crs)
+    if (is.finite(m)) sac_val <- sac_val * m
+    rng_crs <- NULL
+  }
   pts <- if (is.null(rng_crs)) ensure_projected(pts) else
     .transform_or_stamp(pts, rng_crs, what = "data_sf", caller = "fold_separation")
-  # On a layer no local projection fits the distances are those along great
-  # circles, as make_folds() measures its folds there.  A range that records
-  # EPSG:3857 is a length in it, so the distances are then read in it too.
   if (!is.null(rng_crs))
     .warn_global_distances(data_sf, pts, "fold_separation", "The distances reported rest",
                            given_crs = rng_crs)
-  else if (.in_global_crs(given, pts)) pts <- .lonlat_of_global(given, pts)
+  planar <- NULL
+  if (is.null(rng_crs) && .on_great_circles(given, pts)) {
+    planar <- sf::st_crs(pts)
+    pts <- .lonlat_of_global(given, pts)
+  }
   pts <- sf::st_zm(pts, drop = TRUE, what = "ZM")
+  # For prediction points without a CRS (.to_measured_crs()).
+  attr(pts, "planar_crs") <- planar
   crs_lbl <- .fold_crs_key(pts)
 
   # A distance is only meaningful between points that have a location, read

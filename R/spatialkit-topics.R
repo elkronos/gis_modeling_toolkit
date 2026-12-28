@@ -332,8 +332,9 @@ NULL
 #'   given is a length in Web Mercator, and by the `cv_*()` functions,
 #'   [compare_models_cv()] and [model_outcomes()] when they build blocks of a
 #'   size in CRS units. No local projection fits the lon/lat layer, or the
-#'   lon/lat `boundary` it takes its CRS from, so
-#'   distances are measured in Web Mercator and are not true metres. See
+#'   lon/lat `boundary` it takes its CRS from (or, for a range measured in Web
+#'   Mercator, distances in the layer's own projection are off by more than
+#'   10%), so distances are measured in Web Mercator and are not true metres. See
 #'   "Layers that cover the globe" in [make_folds()].
 #' * `spatialkit_gp_adequacy`. Raised by [fit_bayesian_spatial_model()],
 #'   [cv_bayes()] and [cv_spatial()]. The basis of the Bayesian GP is too
