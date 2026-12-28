@@ -72,3 +72,18 @@ test_that("the record of the rows as given goes with the rows it describes", {
   expect_equal(rec$xy, unname(sf::st_coordinates(a)[-2, 1:2]))
   expect_null(spatialkit:::.get_row_record(out[1:10, ], "read_in"))
 })
+
+test_that("a projected row beyond 1e10 is not moved when the rows are compared", {
+  # PROJ does not come back from the inverse of Web Mercator at x = 1e20.
+  a <- sf::st_transform(.h5_layer(), 3857)
+  g <- sf::st_geometry(a)
+  g[1] <- sf::st_sfc(sf::st_point(c(1e20, 5e6)), crs = 3857)
+  a <- sf::st_set_geometry(a, g)
+  rows <- function(d) spatialkit:::.fit_rowset(list(data_sf = d, response_var = "z"))
+  ra <- rows(a)
+  expect_true(all(is.na(ra$own$xy[1, ])))
+  b <- sf::st_transform(.h5_layer(), 23032)
+  g <- sf::st_geometry(b)
+  g[1] <- sf::st_sfc(sf::st_point(), crs = 23032)
+  expect_true(spatialkit:::.same_rowset_xy(ra, rows(sf::st_set_geometry(b, g))))
+})

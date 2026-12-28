@@ -2031,6 +2031,10 @@ compare_models <- function(fits, newdata = NULL, ...) {
     own <- .get_row_record(d, "read_in")
     if (is.null(own) || !identical(nrow(own$xy), length(y)))
       own <- list(crs = sf::st_crs(d), xy = sf::st_coordinates(own_g)[, 1:2, drop = FALSE])
+    # Such a row is NA here too, and is not moved by .same_rowset_xy() either.
+    if (!is.na(own$crs) && !.is_longlat(own$crs))
+      own$xy[!is.finite(rowSums(own$xy)) |
+               rowSums(abs(own$xy) > .LONLAT_MOVE_MAX) > 0, ] <- NA_real_
     list(n = length(y), y = sort(y, na.last = TRUE),
          x1 = sort(xy[, 1L], na.last = TRUE), x2 = sort(xy[, 2L], na.last = TRUE),
          lonlat = lonlat, own = own)
@@ -2082,8 +2086,8 @@ compare_models <- function(fits, newdata = NULL, ...) {
     ll <- sf::st_crs(4326)
     g  <- sf::st_geometry(sf::st_as_sf(as.data.frame(from$xy), coords = 1:2,
                                        crs = from$crs, na.fail = FALSE))
-    to  <- function(g, crs) if (sf::st_crs(g) == crs) g else
-      suppressWarnings(.transform_keep_unlocated(g, crs))
+    to  <- function(g, crs) if (sf::st_crs(g) == crs) g else suppressWarnings(
+      if (crs == ll) .lonlat_of_placed(g) else .transform_keep_unlocated(g, crs))
     one <- to(g, ll)
     xy  <- sf::st_coordinates(one)[, 1:2, drop = FALSE]
     apart <- vapply(list(to(to(g, via), ll), to(to(one, via), ll), to(to(one, from$crs), ll)),
