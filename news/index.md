@@ -63,7 +63,20 @@ an entry says so.
   [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md),
   used Web Mercator lengths, and a buffer of 1000 km left training
   points nearer than that in about a third of the folds. `params$crs` of
-  such folds is `"EPSG:4326"`. Folds on all other layers are unchanged.
+  such folds is `"EPSG:4326"`.
+
+- **Very wide lon/lat layers are measured along great circles too.**
+  Where the local projection of such a layer (a hemisphere, all of Asia,
+  the Atlantic with its coasts) is off by more than 10 percent,
+  [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
+  with `"buffered_loo"`, `"nndm"` or `"knndm"`, and
+  [`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md),
+  use great-circle metres. They used the projection, off by about a
+  third on a hemisphere, and a buffer of 1000 km left training points
+  756 km away. Folds and scores change for such layers. A range given as
+  `sac` is then read in metres, unless it was measured in Web Mercator.
+  Folds on layers with a better projection, such as a continent the size
+  of Europe or Africa, and blocks on any layer are unchanged.
 
 - **Columns of class `integer64` are read as the numbers they hold.**
   Fits, predictions and summaries read their bytes as doubles, so 5

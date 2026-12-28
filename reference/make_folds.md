@@ -205,10 +205,10 @@ make_folds(
   built in (`params$crs`), which for lon/lat input is the metre CRS
   [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
   chooses: 0.1 means 0.1 m, not 0.1 degrees. On a layer that covers the
-  globe it is in great-circle metres (see "Layers that cover the
-  globe"). A neighbour at the buffer distance is excluded. A buffer that
-  excludes no neighbour from any fold makes the scheme plain
-  leave-one-out, with a warning.
+  globe, or is nearly as wide, it is in great-circle metres (see "Layers
+  that cover the globe"). A neighbour at the buffer distance is
+  excluded. A buffer that excludes no neighbour from any fold makes the
+  scheme plain leave-one-out, with a warning.
 
 - min_train:
 
@@ -759,11 +759,27 @@ Split the layer into regions, or project it first to a CRS whose
 distances suit it.
 
 A layer that only straddles longitude 180, or circles a pole, gets a
-projection centred on it and raises no warning. Its distances are near
-true close to the centre and less so away from it: in the projection
-centred on a pole they read at the equator up to 29% too short or 41%
-too long, depending on the direction, so a `buffer` on a hemisphere-wide
-layer is approximate.
+projection centred on it and raises no warning. The distances of a
+projection are near true close to its centre and less so away from it.
+[`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
+measures the largest error between pairs of points sampled from the
+layer (`distance_error` in the attribute `crs_choice` of its result).
+Where that error is over 10%, `"buffered_loo"`, `"nndm"`, `"knndm"` and
+[`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md)
+measure great-circle distances, as above; up to 10% they measure in the
+projection. Evenly spread points over the contiguous United States,
+Europe, Africa or either polar cap score 1% to 8%. Points over a
+hemisphere, or the Atlantic or the Pacific with its coasts, score 16% to
+45%, and over all of Asia about 10% to 32%. North America from Alaska to
+Panama scores 5% to 15%, so there the points sampled decide.
+
+Blocks on such a wide layer stay cells of a grid in its projection, and
+[`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
+gives a length in it, both without a warning. That range, given as
+`buffer` or `phi`, or to
+[`fold_separation()`](https://elkronos.github.io/gis_modeling_toolkit/reference/fold_separation.md),
+is read as great-circle metres. One measured in Web Mercator is treated
+as on a layer that covers the globe.
 
 ## Numerical tolerances
 

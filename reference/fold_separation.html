@@ -107,11 +107,14 @@ that CRS, whatever CRS <code>data_sf</code> is in.  A bare number is taken to be
 the units the distances are otherwise measured in: those of <code>data_sf</code> if
 it is projected, and for lon/lat input metres, in the CRS
 <code><a href="ensure_projected.html">ensure_projected()</a></code> chooses (as for the <code>block_size</code> of <code><a href="make_folds.html">make_folds()</a></code>),
-not degrees.  A <code>units</code> object is refused.  On a layer that covers the globe
-(see that section of <code><a href="make_folds.html">make_folds()</a></code>) the distances are great-circle metres, and
-a bare number is read as such; an <code><a href="estimate_sac_range.html">estimate_sac_range()</a></code> result is a
-length in Web Mercator there, so the distances are measured in it too,
-with a warning.</p></dd>
+not degrees.  A <code>units</code> object is refused.  On a lon/lat layer
+that covers the globe, or whose local projection is off by more than 10%
+(see "Layers that cover the globe" in <code><a href="make_folds.html">make_folds()</a></code>), the distances are
+great-circle metres, and <code>sac</code> is read in metres: a bare number as it is, and
+a range that records another projected CRS as a length, converted from the
+unit of that CRS.  Only a range measured in Web Mercator, as
+<code><a href="estimate_sac_range.html">estimate_sac_range()</a></code> gives on a layer that covers the globe, has the
+distances measured in Web Mercator too, with a warning.</p></dd>
 
 
 <dt id="arg-prediction-points">prediction_points<a class="anchor" aria-label="anchor" href="#arg-prediction-points"></a></dt>
@@ -163,7 +166,7 @@ the range), or the spherical model when the range comes from an
 <code>range_model</code> attribute says which.</p>
 <p>Attributes: <code>method</code>, <code>sac_range</code>, <code>range_model</code>,
 <code>crs</code> (the CRS the distances were measured in; <code>"EPSG:4326"</code> for
-great-circle metres on a layer that covers the globe),
+great-circle metres on a layer that covers the globe or is nearly as wide),
 <code>n_unknown_ids</code> (the number of distinct rows the folds name that
 <code>data_sf</code> does not have, each counted once however many folds
 mention it, as in the <code>cv_*()</code> field of the same name),

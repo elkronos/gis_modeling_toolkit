@@ -256,8 +256,10 @@ condition that carries only its message.
   [`model_outcomes()`](https://elkronos.github.io/gis_modeling_toolkit/reference/model_outcomes.md)
   when they build blocks of a size in CRS units. No local projection
   fits the lon/lat layer, or the lon/lat `boundary` it takes its CRS
-  from, so distances are measured in Web Mercator and are not true
-  metres. See "Layers that cover the globe" in
+  from (or, for a range measured in Web Mercator, distances in the
+  layer's own projection are off by more than 10%), so distances are
+  measured in Web Mercator and are not true metres. See "Layers that
+  cover the globe" in
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md).
 
 - `spatialkit_gp_adequacy`. Raised by

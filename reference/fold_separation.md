@@ -60,14 +60,17 @@ fold_separation(folds, data_sf, sac = NULL, prediction_points = NULL)
   [`ensure_projected()`](https://elkronos.github.io/gis_modeling_toolkit/reference/ensure_projected.md)
   chooses (as for the `block_size` of
   [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)),
-  not degrees. A `units` object is refused. On a layer that covers the
-  globe (see that section of
-  [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md))
-  the distances are great-circle metres, and a bare number is read as
-  such; an
+  not degrees. A `units` object is refused. On a lon/lat layer that
+  covers the globe, or whose local projection is off by more than 10%
+  (see "Layers that cover the globe" in
+  [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)),
+  the distances are great-circle metres, and `sac` is read in metres: a
+  bare number as it is, and a range that records another projected CRS
+  as a length, converted from the unit of that CRS. Only a range
+  measured in Web Mercator, as
   [`estimate_sac_range()`](https://elkronos.github.io/gis_modeling_toolkit/reference/estimate_sac_range.md)
-  result is a length in Web Mercator there, so the distances are
-  measured in it too, with a warning.
+  gives on a layer that covers the globe, has the distances measured in
+  Web Mercator too, with a warning.
 
 - prediction_points:
 
@@ -121,20 +124,20 @@ fit that was spherical; the `range_model` attribute says which.
 
 Attributes: `method`, `sac_range`, `range_model`, `crs` (the CRS the
 distances were measured in; `"EPSG:4326"` for great-circle metres on a
-layer that covers the globe), `n_unknown_ids` (the number of distinct
-rows the folds name that `data_sf` does not have, each counted once
-however many folds mention it, as in the `cv_*()` field of the same
-name), `pooled` (a list with the number, minimum, median and mean of the
-held-out distances over all folds, and the pooled `mean_cor`) and
-`target`: `NULL` without a prediction target, otherwise a list with
-`n_prediction_points`, `source`, `basis` (`"each fold's training data"`
-or `"all sites"`), `held_out_mean`, `held_out_median`, `target_mean`,
-`target_median`, `target_all_mean`, `target_all_median` (the prediction
-distances to all sites), `mean_diff`, `w1`, `cor_gap`, `cor_w1` (`NA`
-without a range), `scale` (`"correlation"` or `"distance"`),
-`tolerance`, `reading` (see the section "Reading the gap") and
-`nndm_out_of_reach` (for NNDM and kNNDM folds, the
-`params$target_out_of_reach` that
+layer that covers the globe or is nearly as wide), `n_unknown_ids` (the
+number of distinct rows the folds name that `data_sf` does not have,
+each counted once however many folds mention it, as in the `cv_*()`
+field of the same name), `pooled` (a list with the number, minimum,
+median and mean of the held-out distances over all folds, and the pooled
+`mean_cor`) and `target`: `NULL` without a prediction target, otherwise
+a list with `n_prediction_points`, `source`, `basis`
+(`"each fold's training data"` or `"all sites"`), `held_out_mean`,
+`held_out_median`, `target_mean`, `target_median`, `target_all_mean`,
+`target_all_median` (the prediction distances to all sites),
+`mean_diff`, `w1`, `cor_gap`, `cor_w1` (`NA` without a range), `scale`
+(`"correlation"` or `"distance"`), `tolerance`, `reading` (see the
+section "Reading the gap") and `nndm_out_of_reach` (for NNDM and kNNDM
+folds, the `params$target_out_of_reach` that
 [`make_folds()`](https://elkronos.github.io/gis_modeling_toolkit/reference/make_folds.md)
 recorded; `NA` for other schemes). `not_compared` is `NULL`, or, for
 NNDM or kNNDM folds whose carried target was not compared because the
