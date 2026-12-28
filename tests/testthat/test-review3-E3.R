@@ -1,6 +1,8 @@
 # On a lon/lat layer covering the globe the folds measured their distances in
 # EPSG:3857: with a buffer of 1000 km, points 400 km away stayed in training,
-# and only a log line said that the projection was the global one.
+# and only a log line said that the projection was the global one.  What is
+# still measured there warns; buffered_loo, nndm, knndm and fold_separation()
+# are measured along great circles (test-review3-E6.R) and do not.
 
 .e3_pts <- function(lon, lat) {
   d <- sf::st_as_sf(data.frame(lon = lon, lat = lat, a = seq_along(lon) %% 7),
@@ -29,10 +31,10 @@
 test_that("make_folds() warns once when folds rest on a distance on a global layer", {
   g <- .e3$globe
   at <- .e3$globe[1:20, ]
+  expect_length(.e3_said(make_folds(g, method = "buffered_loo", buffer = 1e6)), 0L)
+  expect_length(.e3_said(make_folds(g, method = "nndm", prediction_points = at)), 0L)
+  expect_length(.e3_said(make_folds(g, k = 4, method = "knndm", prediction_points = at)), 0L)
   for (said in list(
-    .e3_said(make_folds(g, method = "buffered_loo", buffer = 1e6)),
-    .e3_said(make_folds(g, method = "nndm", prediction_points = at)),
-    .e3_said(make_folds(g, k = 4, method = "knndm", prediction_points = at)),
     .e3_said(make_folds(g, k = 4, method = "block_kfold", block_size = 5e6)),
     .e3_said(make_folds(g, k = 4, method = "block_kfold", auto_range = TRUE,
                         response_var = "z")))) {
@@ -40,8 +42,8 @@ test_that("make_folds() warns once when folds rest on a distance on a global lay
     expect_match(said, "^make_folds\\(\\).*EPSG:3857.*not true metres")
   }
   # A layer without a CRS that is taken for lon/lat is projected alike.
-  expect_length(.e3_said(make_folds(sf::st_set_crs(g, NA), method = "buffered_loo",
-                                    buffer = 1e6)), 1L)
+  expect_length(.e3_said(make_folds(sf::st_set_crs(g, NA), k = 4, method = "block_kfold",
+                                    block_size = 5e6)), 1L)
 })
 
 test_that("folds that rest on no distance do not warn", {
@@ -70,7 +72,7 @@ test_that("the functions that build the blocks or measure distances say it too, 
   expect_length(.e3_said(cv_block_size_sweep(
     g, "z", "a", fit_fn = fit, k = 3, block_sizes = c(4e6, 5e6), sac = 1e6,
     include_random = FALSE, quiet = TRUE)), 1L)
-  expect_length(.e3_said(fold_separation(make_folds(g, k = 4), g)), 1L)
+  expect_length(.e3_said(fold_separation(make_folds(g, k = 4), g)), 0L)
   expect_length(.e3_said(fold_separation(make_folds(.e3$region, k = 4), .e3$region)), 0L)
   skip_if_not_installed("mgcv")
   expect_length(.e3_said(compare_models_cv(g, "z", "a", models = "GAM", k = 3,
@@ -104,7 +106,7 @@ test_that("a regional layer measured in Web Mercator by request is not called gl
   # Coordinates without a CRS that are not degrees have no extent on the Earth.
   expect_length(.e3_said(fold_separation(make_folds(wm, k = 4),
                                          sf::st_set_crs(wm, NA), sac = sac)), 0L)
-  # On a layer that does cover the globe the range's CRS changes nothing.
+  # A range in EPSG:3857 has the distances of a global layer read there too.
   g <- .e3$globe
   said <- .e3_said(fold_separation(make_folds(g, k = 4), g, sac = sac))
   expect_length(said, 1L)

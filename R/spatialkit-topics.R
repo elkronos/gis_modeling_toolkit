@@ -325,9 +325,10 @@ NULL
 #'   row more than once in `test`; the row is held out and scored once.
 #'   Remove the repeats, or put them in different folds for repeated
 #'   cross-validation. Fields: `folds` and `n_repeats`.
-#' * `spatialkit_global_distances`. Raised by [make_folds()] when the folds
-#'   rest on a distance, by [estimate_sac_range()], [fold_separation()] and
-#'   [cv_block_size_sweep()], and by the `cv_*()` functions,
+#' * `spatialkit_global_distances`. Raised by [make_folds()] when
+#'   `block_size` or `auto_range` sizes the blocks, by [estimate_sac_range()]
+#'   and [cv_block_size_sweep()], by [fold_separation()] when the range it is
+#'   given is a length in Web Mercator, and by the `cv_*()` functions,
 #'   [compare_models_cv()] and [model_outcomes()] when they build blocks of a
 #'   size in CRS units. No local projection fits the lon/lat layer, or the
 #'   lon/lat `boundary` it takes its CRS from, so

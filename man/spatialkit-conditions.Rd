@@ -165,9 +165,10 @@ one type on every fold. Fields: \code{columns}.
 row more than once in \code{test}; the row is held out and scored once.
 Remove the repeats, or put them in different folds for repeated
 cross-validation. Fields: \code{folds} and \code{n_repeats}.
-\item \code{spatialkit_global_distances}. Raised by \code{\link[=make_folds]{make_folds()}} when the folds
-rest on a distance, by \code{\link[=estimate_sac_range]{estimate_sac_range()}}, \code{\link[=fold_separation]{fold_separation()}} and
-\code{\link[=cv_block_size_sweep]{cv_block_size_sweep()}}, and by the \verb{cv_*()} functions,
+\item \code{spatialkit_global_distances}. Raised by \code{\link[=make_folds]{make_folds()}} when
+\code{block_size} or \code{auto_range} sizes the blocks, by \code{\link[=estimate_sac_range]{estimate_sac_range()}}
+and \code{\link[=cv_block_size_sweep]{cv_block_size_sweep()}}, by \code{\link[=fold_separation]{fold_separation()}} when the range it is
+given is a length in Web Mercator, and by the \verb{cv_*()} functions,
 \code{\link[=compare_models_cv]{compare_models_cv()}} and \code{\link[=model_outcomes]{model_outcomes()}} when they build blocks of a
 size in CRS units. No local projection fits the lon/lat layer, or the
 lon/lat \code{boundary} it takes its CRS from, so

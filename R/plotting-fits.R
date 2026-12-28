@@ -793,6 +793,8 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
   fold_crs <- folds$params$crs
   fold_crs <- if (is.character(fold_crs) && length(fold_crs) == 1L && !is.na(fold_crs))
     tryCatch(sf::st_crs(fold_crs), error = function(e) sf::NA_crs_) else sf::NA_crs_
+  # Folds measured on the sphere left out the points EPSG:3857 cannot place.
+  if (.is_longlat(fold_crs)) fold_crs <- sf::st_crs(3857)
   cand <- which(no_fold & !left_out)
   if (length(cand) && !is.na(fold_crs) && !is.na(sf::st_crs(dat)) &&
       !isTRUE(sf::st_crs(dat) == fold_crs)) {
@@ -898,6 +900,9 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
   u <- if (is.character(prm$crs) && length(prm$crs) == 1L &&
            !is.na(prm$crs) && nzchar(prm$crs))
     .crs_unit_short(prm$crs) else NA_character_
+  # Folds built in longitude and latitude are measured along great circles, in
+  # metres (.measure_xy()), not in the unit of that CRS.
+  if (identical(u, "degrees")) u <- "m"
   units <- if (!is.na(u)) paste0(" ", u) else ""
   switch(as.character(folds$method),
     random_kfold =

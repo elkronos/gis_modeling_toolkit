@@ -2122,13 +2122,15 @@
 #'
 #' Uses \code{sf::st_nearest_feature()} so the search is indexed and avoids a
 #' dense cross-distance matrix, which would be prohibitive at the sizes NNDM is
-#' guarded to.
+#' guarded to.  Points in longitude and latitude are measured on the sphere,
+#' in metres (\code{.sphere_xyz()}).
 #'
 #' @param query,data sf layers in a common CRS.
 #' @return Numeric vector, one distance per row of \code{query}.
 #' @keywords internal
 #' @noRd
 .nn_dist_to <- function(query, data) {
+  if (.is_longlat(data)) return(.nn_xy(.measure_xy(query), .measure_xy(data))$dist)
   idx <- sf::st_nearest_feature(query, data)
   as.numeric(sf::st_distance(sf::st_geometry(query),
                              sf::st_geometry(data)[idx],
@@ -4113,6 +4115,12 @@ estimate_sac_range <- function(points_sf, response_var,
   points_sf <- points_sf[ord, , drop = FALSE]
 
   pts <- ensure_projected(points_sf)
+  # A layer that covers the globe stays in EPSG:3857 here, with a warning.
+  # gstat measures lon/lat lags along great circles but takes the direction
+  # of a pair from the raw differences in degrees: at latitude 60 a pair at
+  # azimuth 45 is filed at 63, and one across longitude 180 at that of the
+  # way round.  The REML trend, the lag bounds and the neighbour graphs read
+  # planar coordinates too, so the lags alone cannot be moved to the sphere.
   .warn_global_distances(points_sf, pts, "estimate_sac_range", "The range rests")
   # A row with a location as given can lose it in the projection (a latitude
   # beyond 90 comes back NaN); it is dropped as the rows above are.  The
@@ -5764,20 +5772,31 @@ print.sac_range <- function(x, ...) {
 #'
 #' @section Layers that cover the globe:
 #' A lon/lat layer that no local projection fits (samples around the globe) is
-#' projected to EPSG:3857, Web Mercator, by [ensure_projected()].  Its
-#' distances are not true metres: they are 1/cos(latitude) times too long, 2
-#' times at 60 degrees, and longitude 180 cuts them, so two points on either
-#' side of it read almost the Earth's circumference apart.  A `buffer` then
-#' leaves points in the training set that are nearer than it, and `block_size`,
-#' an estimated range and the matching of `"nndm"` and `"knndm"` are off alike.
-#' Folds that rest on a distance raise a warning of class
-#' `spatialkit_global_distances` on such a layer.  Split the layer into
-#' regions, or project it first to a CRS whose distances suit it.  A layer
-#' that only straddles longitude 180, or circles a pole, gets a projection
-#' centred on it and raises no warning.  Its distances are near true close to
-#' the centre and less so away from it: in the projection centred on a pole
-#' they read at the equator up to 29% too short or 41% too long, depending on
-#' the direction, so a `buffer` on a hemisphere-wide layer is approximate.
+#' projected to EPSG:3857, Web Mercator, by [ensure_projected()].  Lengths
+#' there are not true metres: they are 1/cos(latitude) times too long, 2 times
+#' at 60 degrees, and longitude 180 cuts them, so two points on either side of
+#' it read almost the Earth's circumference apart.
+#'
+#' `"buffered_loo"`, `"nndm"` and `"knndm"` do not use that projection for
+#' such a layer.  They measure great-circle distances in metres, also across
+#' longitude 180 and over the poles, on the sphere [sf::st_distance()] uses for
+#' lon/lat layers (within about 0.6% of the distance on the ellipsoid).
+#' `buffer`, `phi` and every distance in `params` are then great-circle metres,
+#' and `params$crs` is `"EPSG:4326"`.  [fold_separation()] measures the same
+#' distances on such a layer.
+#'
+#' Blocks are cells of a flat grid and stay in Web Mercator, so with
+#' `block_size` or `auto_range` the folds raise a warning of class
+#' `spatialkit_global_distances`.  So does [estimate_sac_range()], whose range
+#' is then a length in Web Mercator, mostly longer than the true one, and not a
+#' `buffer` in great-circle metres.  Split the layer into regions, or project
+#' it first to a CRS whose distances suit it.
+#'
+#' A layer that only straddles longitude 180, or circles a pole, gets a
+#' projection centred on it and raises no warning.  Its distances are near true
+#' close to the centre and less so away from it: in the projection centred on a
+#' pole they read at the equator up to 29% too short or 41% too long, depending
+#' on the direction, so a `buffer` on a hemisphere-wide layer is approximate.
 #'
 #' @section Numerical tolerances:
 #' A point on the edge two grid cells share goes to the lower one, the cell
@@ -5926,7 +5945,9 @@ print.sac_range <- function(x, ...) {
 #'   within which the held-out point's neighbours are excluded from its
 #'   training set.  Like `block_size` it is in the units of the CRS the folds
 #'   are built in (`params$crs`), which for lon/lat input is the metre CRS
-#'   [ensure_projected()] chooses: 0.1 means 0.1 m, not 0.1 degrees.  A
+#'   [ensure_projected()] chooses: 0.1 means 0.1 m, not 0.1 degrees.  On a
+#'   layer that covers the globe it is in great-circle metres (see "Layers
+#'   that cover the globe").  A
 #'   neighbour at the buffer distance is excluded.  A buffer that excludes no
 #'   neighbour from any fold makes the scheme plain leave-one-out, with a
 #'   warning.
@@ -6031,7 +6052,9 @@ print.sac_range <- function(x, ...) {
 #'   where there is one, otherwise the CRS's input definition).  Every length
 #'   in `params` (`block_size`, `sac_range`, `buffer`, `median_buffer`) is in
 #'   that CRS's units, which for lon/lat input is a CRS
-#'   [ensure_projected()] chose, not one you passed.
+#'   [ensure_projected()] chose, not one you passed.  Where `crs` is
+#'   `"EPSG:4326"` they are great-circle metres (see "Layers that cover the
+#'   globe").
 #'
 #'   For `"block_kfold"` the block design comes with the folds:
 #'   \itemize{
@@ -6372,10 +6395,16 @@ make_folds <- function(points_sf, k,
   # ones the folds name.
   .projected_located <- function(label) {
     pts <- ensure_projected(points_sf)
-    .warn_global_distances(points_sf, pts, "make_folds", switch(method,
-      block_kfold  = if (is.null(blocks)) .block_distance_what(block_size, auto_range),
-      buffered_loo = "`buffer` is read",
-      "The folds are matched to the prediction points"))
+    if (method == "block_kfold")
+      .warn_global_distances(points_sf, pts, "make_folds",
+        if (is.null(blocks)) .block_distance_what(block_size, auto_range))
+    # The other methods read distances and lay no grid, so on a layer no
+    # local projection fits they are measured on the sphere (.sphere_xyz()).
+    else if (.in_global_crs(points_sf, pts)) {
+      pts <- .lonlat_of_global(points_sf, pts)
+      .log_info(paste0("make_folds(%s): no local projection fits this layer, so ",
+                       "distances are measured along great circles, in metres."), label)
+    }
     off <- !.located_rows(pts)
     if (any(off)) {
       .log_warn("make_folds(%s): dropping %d point(s) without a location once projected (%s).",
@@ -7275,9 +7304,10 @@ make_folds <- function(points_sf, k,
     # another, or with the origin moved, and those neighbours were kept.  A
     # squared distance within .TIE_TOL of the buffer's square counts as at
     # the buffer.
-    nb <- sf::st_is_within_distance(sf::st_geometry(pts)[scored],
-                                     sf::st_geometry(pts),
-                                     dist = buffer * sqrt(1 + .TIE_TOL))
+    reach <- buffer * sqrt(1 + .TIE_TOL)
+    nb <- if (.is_longlat(pts)) .sphere_within(.measure_xy(pts), scored, reach)
+          else sf::st_is_within_distance(sf::st_geometry(pts)[scored],
+                                         sf::st_geometry(pts), dist = reach)
     splits <- vector("list", n_s)
     row_ids <- pts$..row_id
     for (i in seq_len(n_s)) {
@@ -7311,12 +7341,13 @@ make_folds <- function(points_sf, k,
       crs_lbl <- .fold_crs_label(pts)
       .warn_and_log(paste0("make_folds(buffered_loo): a buffer of %s excludes ",
                            "no neighbour from any fold, so this is plain ",
-                           "leave-one-out. `buffer` is in the units of %s (the ",
-                           "CRS the folds are built in; metres for lon/lat ",
-                           "input), and every point is further than that from ",
-                           "its nearest neighbour."),
+                           "leave-one-out. `buffer` is in %s, and every point ",
+                           "is further than that from its nearest neighbour."),
                     format(buffer),
-                    if (is.na(crs_lbl)) "the data's CRS" else crs_lbl)
+                    if (.is_longlat(pts)) "great-circle metres on this layer" else
+                      sprintf(paste0("the units of %s (the CRS the folds are ",
+                                     "built in; metres for lon/lat input)"),
+                              if (is.na(crs_lbl)) "the data's CRS" else crs_lbl))
     }
 
     # A row that is not held out has no fold: NA in `assignment`.
@@ -7435,7 +7466,7 @@ make_folds <- function(points_sf, k,
     # that has passed the test can never fail it again, and the sweep never
     # has to look back.  The greedy choice ("smallest violator first") is
     # exactly the paper's.
-    xy      <- sf::st_coordinates(pts)[, 1:2, drop = FALSE]
+    xy      <- .measure_xy(pts)
     row_ids <- pts$..row_id
     rmin    <- min_train * n
     # A point may lose at most n - 1 - rmin neighbours, so only that many
@@ -7457,7 +7488,7 @@ make_folds <- function(points_sf, k,
     # rows of one layer gave 6-18 different folds out of 300 and moved 72 of
     # 100 points on a 10 x 10 grid.  The exact coordinate order this key
     # replaces moved with the unit and the origin.
-    tie_key <- .nndm_tie_key(xy)
+    tie_key <- .nndm_tie_key(sf::st_coordinates(pts)[, 1:2, drop = FALSE])
     # Each point's neighbours, nearest first, by the package's tie rule:
     # squared distances within .TIE_TOL of each other are a tie, taken in
     # the order of tie_key.  get.knn() left the order of equidistant
@@ -7754,7 +7785,7 @@ make_folds <- function(points_sf, k,
         .k_fewer_folds_hint(n, "for fewer, larger folds", k_min = k_min,
                             min_train = min_train))
 
-    xy      <- sf::st_coordinates(pts)[, 1:2, drop = FALSE]
+    xy      <- .measure_xy(pts)
     row_ids <- pts$..row_id
     res <- .knndm_folds(xy, g_target, k, min_train = min_train,
                         balance_tol = balance_tol)
@@ -8089,9 +8120,7 @@ make_folds <- function(points_sf, k,
   }
   # Aligned as `boundary` is: a CRS-less layer gets the warning, naming it.
   pred <- if (is.null(.crs_or_null(pts))) ensure_projected(prediction_points)
-          else .transform_or_stamp(prediction_points, sf::st_crs(pts),
-                                   what = "prediction_points",
-                                   caller = "make_folds")
+          else .to_measured_crs(prediction_points, pts, "make_folds")
   pred <- sf::st_zm(pred, drop = TRUE, what = "ZM")
   pred <- pred[.located_rows(pred), , drop = FALSE]
 
@@ -8278,7 +8307,7 @@ make_folds <- function(points_sf, k,
 #' three or more squared distances in a row, each within \code{.TIE_TOL}
 #' of the one before but not of the first, are one tie here and not there.
 #'
-#' @param xy Two-column matrix of finite coordinates.
+#' @param xy Matrix of finite coordinates (\code{.measure_xy()}).
 #' @param k Number of neighbours, below \code{nrow(xy)}.
 #' @param key Integer rank of every point (\code{.nndm_tie_key()}).
 #' @param use_fnn Whether to use \pkg{FNN}.
@@ -8289,6 +8318,7 @@ make_folds <- function(points_sf, k,
 .nndm_neighbours <- function(xy, k, key,
                              use_fnn = requireNamespace("FNN", quietly = TRUE)) {
   n <- nrow(xy); x <- xy[, 1L]; y <- xy[, 2L]
+  z <- if (ncol(xy) == 3L) xy[, 3L]
   idx <- matrix(0L, n, k); d2k <- matrix(0, n, k)
   todo <- seq_len(n)
   q <- if (isTRUE(use_fnn)) min(n - 1L, k + 8L) else n - 1L
@@ -8314,7 +8344,9 @@ make_folds <- function(points_sf, k,
         if (length(none)) { self[none, ] <- FALSE; self[none, q + 1L] <- TRUE }
         cand <- matrix(t(nn)[!t(self)], nr, q, byrow = TRUE)
       }
-      d2 <- matrix((x[cand] - x[r])^2 + (y[cand] - y[r])^2, nr, width)
+      d2 <- (x[cand] - x[r])^2 + (y[cand] - y[r])^2
+      if (!is.null(z)) d2 <- d2 + (z[cand] - z[r])^2
+      d2 <- matrix(d2, nr, width)
       if (full) d2[cbind(seq_len(nr), r)] <- Inf
       s <- .nndm_sort_rows(d2, cand, key)
       done <- rep.int(TRUE, nr)
@@ -8336,7 +8368,7 @@ make_folds <- function(points_sf, k,
     todo <- left
     q <- min(n - 1L, k + 2L * (q - k))
   }
-  list(idx = idx, d = sqrt(d2k))
+  list(idx = idx, d = .measured_len(sqrt(d2k), xy))
 }
 
 
@@ -8408,23 +8440,136 @@ make_folds <- function(points_sf, k,
 }
 
 
-#' Nearest row of \code{data} to each row of \code{query}, in the plane
+#' The coordinates distances between points are measured on
+#'
+#' Two planar columns for a layer in a projected CRS or without one.  For a
+#' layer in longitude and latitude, three: the points on the sphere, in
+#' metres from its centre (\code{.sphere_xyz()}).  \code{ensure_projected()}
+#' leaves no layer in degrees, so the folds meet one only where they are
+#' measured on the sphere because no local projection fits
+#' (\code{.lonlat_of_global()}).  The straight line through the Earth
+#' between two such points grows with the great-circle distance, so a
+#' nearest-neighbour search on the three columns finds the nearest along the
+#' surface, across longitude 180 and over the poles too, and
+#' \code{.measured_len()} turns its lengths into great-circle ones.
+#'
+#' @param pts An sf POINT layer whose points have a location.
+#' @return A numeric matrix of two or three columns.
+#' @keywords internal
+#' @noRd
+.measure_xy <- function(pts) {
+  xy <- sf::st_coordinates(pts)[, 1:2, drop = FALSE]
+  if (.is_longlat(pts)) .sphere_xyz(xy) else xy
+}
+
+# The radius of the sphere sf (through s2) measures lon/lat layers on, in
+# metres, so that these distances are those of sf::st_distance().
+.SPHERE_R <- 6371010
+
+# Longitude and latitude as points on that sphere.  cospi() and sinpi() are
+# exact at 90 and 180 degrees, so one location written as longitude 180 and
+# as -180, and a pole under any longitude, is one point.
+.sphere_xyz <- function(ll) {
+  lon <- ll[, 1L]
+  wide <- abs(lon) > 180
+  lon[wide] <- (lon[wide] + 180) %% 360 - 180
+  lon <- lon / 180; lat <- ll[, 2L] / 180
+  unname(cbind(cospi(lat) * cospi(lon), cospi(lat) * sinpi(lon), sinpi(lat)) * .SPHERE_R)
+}
+
+# Straight-line lengths between rows of `xy` as distances: great-circle ones
+# for points on the sphere (three columns), and as they are in the plane.
+.measured_len <- function(d, xy) {
+  if (ncol(xy) != 3L) return(d)
+  d[] <- 2 * .SPHERE_R * asin(pmin(1, d / (2 * .SPHERE_R)))
+  d
+}
+
+# The rows of `xyz` within the great-circle distance `dist` of each row in
+# `at`, as sf::st_is_within_distance() lists them.  One row at a time, so
+# that no n by n matrix is held.
+.sphere_within <- function(xyz, at, dist) {
+  c2 <- (2 * .SPHERE_R * sin(min(dist / (2 * .SPHERE_R), pi / 2)))^2
+  if (dist >= pi * .SPHERE_R) c2 <- Inf
+  x <- xyz[, 1L]; y <- xyz[, 2L]; z <- xyz[, 3L]
+  lapply(at, function(i)
+    which((x - x[i])^2 + (y - y[i])^2 + (z - z[i])^2 <= c2))
+}
+
+
+#' Was a layer moved to EPSG:3857 because no local projection fits it?
+#'
+#' @param before The layer as given.
+#' @param after \code{ensure_projected(before)}.
+#' @return \code{TRUE} or \code{FALSE}: \code{FALSE} for a layer the
+#'   caller projected to EPSG:3857.
+#' @keywords internal
+#' @noRd
+.in_global_crs <- function(before, after)
+  (.is_longlat(before) || is.null(.crs_or_null(before))) &&
+    isTRUE(sf::st_crs(after) == sf::st_crs(3857))
+
+
+#' A layer in longitude and latitude, for distances on the sphere
+#'
+#' Taken from the layer as given and not moved back from its copy in
+#' EPSG:3857, which would round the coordinates.  A row that copy has no
+#' location for (a latitude beyond 90) is empty here too, so the rows left
+#' out are the same.
+#'
+#' @param x An sf POINT layer, as given.
+#' @param moved The same rows in EPSG:3857: a CRS-less \code{x} was taken for
+#'   degrees, or for EPSG:3857, on the way there, and is read alike here.
+#' @return \code{x} in EPSG:4326.
+#' @keywords internal
+#' @noRd
+.lonlat_of_global <- function(x, moved) {
+  gone <- which(!.located_rows(moved))
+  if (is.null(.crs_or_null(x)))
+    x <- if (isTRUE(.looks_like_lonlat(x)$lonlat)) sf::st_set_crs(x, 4326) else
+      sf::st_set_crs(x, 3857)
+  if (length(gone)) x <- .empty_unlocated(x, gone, lat = TRUE)
+  # A CRS equal to EPSG:4326 can go by another name (OGC:CRS84, "WGS 84"), and
+  # the folds record the name.  The name is changed and no coordinate moved.
+  if (isTRUE(sf::st_crs(x) == sf::st_crs(4326))) sf::st_set_crs(x, 4326) else
+    .transform_keep_unlocated(x, 4326)
+}
+
+
+#' Prediction points in the CRS the data points are measured in
+#'
+#' @param x The prediction points, an sf POINT layer.
+#' @param pts The data points, in the measuring CRS.
+#' @param caller Calling function name, for the warnings.
+#' @return \code{x} in the CRS of \code{pts}.
+#' @keywords internal
+#' @noRd
+.to_measured_crs <- function(x, pts, caller) {
+  ll <- .is_longlat(pts)
+  out <- .transform_or_stamp(x, if (ll) sf::st_crs(3857) else sf::st_crs(pts),
+                             what = "prediction_points", caller = caller)
+  if (ll) .lonlat_of_global(x, out) else out
+}
+
+
+#' Nearest row of \code{data} to each row of \code{query}
 #'
 #' \pkg{FNN}'s kd-tree when it is installed, and otherwise
 #' \code{sf::st_nearest_feature()}, which is indexed too.  The distance is
-#' Euclidean in both.
+#' Euclidean in both.  Points on the sphere (\code{.measure_xy()}) are always
+#' searched with \pkg{FNN}, and their distance is the great-circle one.
 #'
-#' @param query,data Two-column coordinate matrices.
+#' @param query,data Coordinate matrices of two or three columns.
 #' @param use_fnn Whether to use \pkg{FNN}.
 #' @return A list: \code{index} (row of \code{data}) and \code{dist}.
 #' @keywords internal
 #' @noRd
 .nn_xy <- function(query, data,
                    use_fnn = requireNamespace("FNN", quietly = TRUE)) {
-  if (isTRUE(use_fnn)) {
+  if (isTRUE(use_fnn) || ncol(data) == 3L) {
     kn <- FNN::get.knnx(data, query, k = 1L)
     return(list(index = as.integer(kn$nn.index[, 1L]),
-                dist  = as.numeric(kn$nn.dist[, 1L])))
+                dist  = .measured_len(as.numeric(kn$nn.dist[, 1L]), data)))
   }
   idx <- sf::st_nearest_feature(.xy_points(query), .xy_points(data))
   list(index = idx,
@@ -8446,14 +8591,14 @@ make_folds <- function(points_sf, k,
 #' The held-out distance of plain leave-one-out.  A co-located duplicate is
 #' at distance 0.
 #'
-#' @param xy Two-column coordinate matrix with at least two rows.
+#' @param xy Coordinate matrix (\code{.measure_xy()}) with at least two rows.
 #' @param use_fnn Whether to use \pkg{FNN}.
 #' @return A numeric vector, one distance per row.
 #' @keywords internal
 #' @noRd
 .loo_dist_xy <- function(xy, use_fnn = requireNamespace("FNN", quietly = TRUE)) {
-  if (isTRUE(use_fnn))
-    return(as.numeric(FNN::get.knn(xy, k = 1L)$nn.dist[, 1L]))
+  if (isTRUE(use_fnn) || ncol(xy) == 3L)
+    return(.measured_len(as.numeric(FNN::get.knn(xy, k = 1L)$nn.dist[, 1L]), xy))
   # sf::st_nearest_feature(x) with `y` missing gives each feature's nearest
   # among the others, in n^2 time: 68 s at 8,000 points.  The indexed search
   # needs two sets.  Two different rows differ in at least one bit of their
@@ -8475,7 +8620,7 @@ make_folds <- function(points_sf, k,
 
 #' Each point's distance to the nearest point of another fold
 #'
-#' @param xy Two-column coordinate matrix.
+#' @param xy Coordinate matrix (\code{.measure_xy()}).
 #' @param lab Integer fold label per row, in \code{1..k}.
 #' @param k Number of folds.
 #' @param use_fnn Whether to use \pkg{FNN}.
@@ -8546,7 +8691,10 @@ make_folds <- function(points_sf, k,
 #' different candidate.  A centre that attracts no point is dropped, so fewer
 #' than \code{q} clusters can come back.
 #'
-#' @param xy Two-column coordinate matrix: the frame of
+#' Points on the sphere, three columns, go to the nearest centre as
+#' \pkg{FNN} finds it: they have no unit or origin that could move a tie.
+#'
+#' @param xy Two- or three-column coordinate matrix: the frame of
 #'   \code{.kmeans_frame()}.
 #' @param xy_u Its distinct rows.
 #' @param q Number of clusters asked for, at most \code{nrow(xy_u)}.
@@ -8562,7 +8710,8 @@ make_folds <- function(points_sf, k,
   cen <- xy_u[sample.int(nrow(xy_u), q), , drop = FALSE]
   cl <- integer(0)
   for (it in seq_len(iter_max)) {
-    new <- .nearest_centre(xy[, 1L], xy[, 2L], cen[, 1L], cen[, 2L], use_fnn, rnd = rnd)
+    new <- if (ncol(xy) == 3L) as.integer(FNN::get.knnx(cen, xy, k = 1L)$nn.index[, 1L])
+           else .nearest_centre(xy[, 1L], xy[, 2L], cen[, 1L], cen[, 2L], use_fnn, rnd = rnd)
     new <- match(new, sort(unique(new)))
     if (identical(new, cl)) break
     cl <- new
@@ -8643,9 +8792,11 @@ make_folds <- function(points_sf, k,
 #' of the coordinates, which move with the unit and the origin, settled
 #' them; in the frame the coordinates are the same in every unit and origin
 #' but for a location within its own rounding noise of the middle of a step.
-#' The held-out distances and \eqn{W} are in the unit of \code{xy}.
+#' The held-out distances and \eqn{W} are in the unit of \code{xy}.  Points
+#' on the sphere (\code{.measure_xy()}) are clustered in three dimensions, so
+#' a cluster can lie across longitude 180 or a pole.
 #'
-#' @param xy Two-column coordinate matrix of the samples.
+#' @param xy Coordinate matrix of the samples (\code{.measure_xy()}).
 #' @param g_target Finite prediction-to-data distances.
 #' @param k Number of folds, between 2 and \code{nrow(xy)}.
 #' @param min_train,balance_tol As in \code{make_folds()}.
@@ -8708,11 +8859,12 @@ make_folds <- function(points_sf, k,
     z  <- fr$z
     # The rounding of the coordinates as given, in the units of the frame,
     # for the ties of the k-means step (.tie_note()).
-    rnd <- if (use_ward) NULL else .tie_rounding(xy, scale = fr$scale)
+    rnd <- if (use_ward || ncol(xy) == 3L) NULL else .tie_rounding(xy, scale = fr$scale)
     # The ties that are left go by the order of the points, so the points are
     # sorted for the clustering and the clusters do not depend on the order of
     # the rows.
-    by_xy <- order(z[, 1L], z[, 2L], xy[, 1L], xy[, 2L])
+    cols  <- function(m) lapply(seq_len(ncol(m)), function(j) m[, j])
+    by_xy <- do.call(order, c(cols(z), cols(xy)))
     z     <- z[by_xy, , drop = FALSE]
     if (use_ward) {
       tree <- stats::hclust(stats::dist(z), method = "ward.D2")
@@ -9056,8 +9208,9 @@ make_folds <- function(points_sf, k,
 #'
 #' \code{ensure_projected()} gives a lon/lat layer that no local projection
 #' fits EPSG:3857, with a log line.  Mercator stretches distances by
-#' 1/cos(latitude) and cuts the Earth at longitude 180, so a \code{buffer} of
-#' 1000 km left points 400 km away in the training set.  A layer that only
+#' 1/cos(latitude) and cuts the Earth at longitude 180.  The folds that lay
+#' no grid are measured on the sphere there (\code{.sphere_xyz()}) and need
+#' no warning; blocks and a variogram range do.  A layer that only
 #' straddles 180, or circles a pole, gets a projection of its own and is not
 #' warned about, nor is data the caller projected.  A regional layer that took
 #' EPSG:3857 from a lon/lat \code{boundary} covering the globe is warned about

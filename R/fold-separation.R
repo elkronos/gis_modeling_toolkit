@@ -99,7 +99,11 @@
 #'   the units the distances are otherwise measured in: those of `data_sf` if
 #'   it is projected, and for lon/lat input metres, in the CRS
 #'   [ensure_projected()] chooses (as for the `block_size` of [make_folds()]),
-#'   not degrees.  A `units` object is refused.
+#'   not degrees.  A `units` object is refused.  On a layer that covers the globe
+#'   (see that section of [make_folds()]) the distances are great-circle metres, and
+#'   a bare number is read as such; an [estimate_sac_range()] result is a
+#'   length in Web Mercator there, so the distances are measured in it too,
+#'   with a warning.
 #' @param prediction_points Optional sf or sfc layer of the locations the
 #'   model will predict at: the grid from [predict_surface()], or a grid over
 #'   the region of interest (`sf::st_make_grid(region, what = "centers")`).
@@ -145,7 +149,8 @@
 #'   \code{range_model} attribute says which.
 #'
 #'   Attributes: \code{method}, \code{sac_range}, \code{range_model},
-#'   \code{crs} (the CRS the distances were measured in),
+#'   \code{crs} (the CRS the distances were measured in; \code{"EPSG:4326"} for
+#'   great-circle metres on a layer that covers the globe),
 #'   \code{n_unknown_ids} (the number of distinct rows the folds name that
 #'   \code{data_sf} does not have, each counted once however many folds
 #'   mention it, as in the \code{cv_*()} field of the same name),
@@ -268,10 +273,16 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
   pts <- .empty_unlocated(.xy_if_mixed_or_m(data_sf))
   if (!all(sf::st_geometry_type(pts, by_geometry = TRUE) == "POINT"))
     pts <- .xy_if_mixed(.pointize_auto(pts, "fold_separation", "`data_sf`"))
+  given <- pts
   pts <- if (is.null(rng_crs)) ensure_projected(pts) else
     .transform_or_stamp(pts, rng_crs, what = "data_sf", caller = "fold_separation")
-  .warn_global_distances(data_sf, pts, "fold_separation", "The distances reported rest",
-                         given_crs = rng_crs)
+  # On a layer no local projection fits the distances are those along great
+  # circles, as make_folds() measures its folds there.  A range that records
+  # EPSG:3857 is a length in it, so the distances are then read in it too.
+  if (!is.null(rng_crs))
+    .warn_global_distances(data_sf, pts, "fold_separation", "The distances reported rest",
+                           given_crs = rng_crs)
+  else if (.in_global_crs(given, pts)) pts <- .lonlat_of_global(given, pts)
   pts <- sf::st_zm(pts, drop = TRUE, what = "ZM")
   crs_lbl <- .fold_crs_key(pts)
 
@@ -356,14 +367,17 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
   fold_blocks <- params$fold_blocks
   d_cv <- vector("list", length(splits)); d_tg <- vector("list", length(splits))
 
-  # On the coordinates: `pts` and `pred` are points in one planar CRS here,
+  # On the coordinates: `pts` and `pred` are points in one CRS here,
   # and an sf nearest-feature search with its distance took about 15 ms for
   # each fold, a minute or more over the folds of a leave-one-out design.
-  xy_all  <- sf::st_coordinates(pts)[, 1:2, drop = FALSE]
-  xy_pred <- if (!is.null(pred)) sf::st_coordinates(pred)[, 1:2, drop = FALSE]
+  xy_all  <- .measure_xy(pts)
+  xy_pred <- if (!is.null(pred)) .measure_xy(pred)
   nn_dist <- function(q, d) {
-    if (nrow(q) == 1L)
-      return(sqrt(min((d[, 1L] - q[1L])^2 + (d[, 2L] - q[2L])^2)))
+    if (nrow(q) == 1L) {
+      d2 <- (d[, 1L] - q[1L])^2 + (d[, 2L] - q[2L])^2
+      if (ncol(d) == 3L) d2 <- d2 + (d[, 3L] - q[3L])^2
+      return(.measured_len(sqrt(min(d2)), d))
+    }
     .nn_xy(q, d)$dist
   }
 
@@ -528,9 +542,7 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
            "of `data_sf` with sf::st_set_crs().", call. = FALSE)
     pred <- prediction_points
   } else {
-    pred <- .transform_or_stamp(prediction_points, sf::st_crs(pts),
-                                what = "prediction_points",
-                                caller = "fold_separation")
+    pred <- .to_measured_crs(prediction_points, pts, "fold_separation")
   }
   pred <- sf::st_zm(pred, drop = TRUE, what = "ZM")
   # Only the points that have a location are measured and counted: the bound
@@ -655,7 +667,9 @@ print.fold_separation <- function(x, ...) {
   # The unit of the CRS, not its identifier: "in EPSG:32617 units" named no
   # unit.  The CRS itself is on the line above.
   if (is.finite(sac)) {
+    # Points in longitude and latitude are measured along great circles.
     unit <- if (is.na(crs)) NA_character_ else .crs_unit_label(crs)
+    if (identical(unit, "degrees")) unit <- "metres"
     cat(sprintf("  autocorrelation range: %s%s\n", format(sac, digits = 4),
                 if (is.na(crs)) ""
                 else if (!is.na(unit)) sprintf(" (in %s, like the distances)", unit)
