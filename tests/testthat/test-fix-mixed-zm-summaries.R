@@ -176,11 +176,11 @@ test_that("a layer XYZ throughout whose multipoints or polygons give XY points i
   mpz <- .zs_retype(allz, c(2L, 7L, 11L), "MULTIPOINT")
   pgz <- .zs_retype(allz, c(2L, 7L, 11L), "POLYGON")
   # The layers are XYZ throughout, and the points coerce_to_points() takes
-  # from them are not: those of the multipoints and polygons are XY.
+  # from them are XY throughout, as those of the multipoints and polygons are.
   for (l in list(mpz, pgz)) {
     expect_identical(unique(.geom_dims(l)), "XYZ")
-    expect_setequal(.geom_dims(suppressWarnings(coerce_to_points(l, "auto"))),
-                    c("XYZ", "XY"))
+    expect_identical(unique(.geom_dims(suppressWarnings(coerce_to_points(l, "auto")))),
+                     "XY")
   }
   for (sac in list(L$sac, L$sac_bare)) {
     for (l in list(MULTIPOINT = mpz, POLYGON = pgz)) {

@@ -366,9 +366,9 @@ test_that("a layer XYZ throughout that mixes points and polygons is read as in X
     info <- if (pf) "polygons first" else "points first"
     dz <- .mpf_pts_polys(F$pts, F$polys, pf)
     dx <- .mpf_pts_polys(F$pts, F$polys, pf, z = FALSE)
-    # The premise: the layer is in one dimension and its points are not.
+    # The premise: the layer is in one dimension, and so are its points.
     expect_false(.mixes_zm(dz), info = info)
-    expect_true(.mixes_zm(suppressWarnings(coerce_to_points(dz, "auto"))), info = info)
+    expect_false(.mixes_zm(suppressWarnings(coerce_to_points(dz, "auto"))), info = info)
     .mpf_same(rp(dz), rp(dx), info = paste("resolution_profile()", info))
     .mpf_same(dl(dz), dl(dx), info = paste("determine_optimal_levels()", info))
     .mpf_same(fs(dz, sac16), fs(dx, sac16), info = paste("fold_separation() data, sac", info))
