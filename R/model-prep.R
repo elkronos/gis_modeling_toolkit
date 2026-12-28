@@ -315,6 +315,7 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
   # drop line below.
   data_sf <- .empty_unlocated(data_sf, lat = TRUE)
 
+  given <- data_sf
   if (!is.null(boundary)) {
     bnd <- if (inherits(boundary, "sfc")) sf::st_as_sf(boundary) else boundary
     if (!inherits(bnd, "sf"))
@@ -323,7 +324,7 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
     # Only its CRS is taken, so a boundary that mixes XY and XYZ (or XYM)
     # geometries is read in x and y before it is projected, with no warning
     # about a copy that is not returned.
-    bnd <- ensure_projected(.xy_if_mixed(bnd))
+    bnd <- ensure_projected(.beside_planar(.xy_if_mixed(bnd), data_sf))
     data_sf <- ensure_projected(data_sf, .crs_or_null(bnd))
   } else {
     data_sf <- ensure_projected(data_sf)
@@ -550,6 +551,15 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
     constant_predictors   = constant_predictors,
     n_duplicate_locations = as.integer(n_duplicate_locations)
   ))
+  # The rows as given, when the call moved them: moving them back across two
+  # datums does not return them (.same_rowset_xy()).
+  crs_in <- sf::st_crs(given)
+  if (is.na(crs_in) && identical(attr(data_sf, "crs_assumed"), "EPSG:4326"))
+    crs_in <- sf::st_crs(4326)
+  if (require_response && !is.na(crs_in) && !identical(crs_in, sf::st_crs(out)))
+    out <- .set_row_record(out, "read_in", list(
+      crs = crs_in,
+      xy  = unname(sf::st_coordinates(sf::st_geometry(given)[keep])[, 1:2, drop = FALSE])))
   out
 }
 
@@ -964,7 +974,40 @@ gp_lengthscale_bounds <- function(coords_xy, q_small = 0.25, max_n = 1000L) {
 .points_for_xy <- function(x, mode = "auto") {
   done <- .answer_for_classed("spatialkit_zm_dropped")
   on.exit(done(), add = TRUE)
-  coerce_to_points(x, mode)
+  out <- coerce_to_points(x, mode)
+  # Whether a layer without a CRS is in degrees is read off its shapes, not
+  # off the points that stand for them: polygons 80 units wide round centres
+  # within longitude 180 and latitude 90 were moved as degrees.
+  if (is.na(sf::st_crs(x)) && !isTRUE(.looks_like_lonlat(x)$lonlat))
+    attr(out, "crs_assumed") <- "none"
+  out
+}
+
+#' Read a second layer without a CRS in the plane of the data it goes with
+#'
+#' Two layers without a CRS are judged one by one, so a boundary that fits the
+#' lon/lat envelope was read as degrees beside planar data that do not fit it,
+#' and moved away from them.  It is marked as planar when the data are and the
+#' two bounding boxes meet.  Boxes apart (data in UTM metres, a boundary in
+#' degrees) say nothing of the kind, and that boundary is judged on its own.
+#'
+#' @param b The second layer, or \code{NULL}.
+#' @param x The data, as given.
+#' @return \code{b}, with \code{crs_assumed = "none"} when it is read so.
+#' @keywords internal
+#' @noRd
+.beside_planar <- function(b, x) {
+  if (!inherits(b, c("sf", "sfc")) || !inherits(x, c("sf", "sfc")) ||
+      !is.na(sf::st_crs(b)) || !is.na(sf::st_crs(x)))
+    return(b)
+  xl <- .looks_like_lonlat(x)
+  if (isTRUE(xl$lonlat) || is.null(xl$bb)) return(b)
+  bl <- .looks_like_lonlat(b)
+  if (!isTRUE(bl$lonlat)) return(b)
+  p <- as.numeric(xl$bb); q <- as.numeric(bl$bb)
+  if (p[1L] <= q[3L] && q[1L] <= p[3L] && p[2L] <= q[4L] && q[2L] <= p[4L])
+    attr(b, "crs_assumed") <- "none"
+  b
 }
 
 #' Reduce the caller's layer to points, or refuse in the caller's words

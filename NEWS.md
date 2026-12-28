@@ -100,6 +100,29 @@ entry says so.
   method, and triangles across 180 could come back with areas up to 43% off.
   `ensure_stable_poly_id()` repairs polygons across 180 in one piece.
 
+* **A grid sized by `cellsize` in degrees covers its whole boundary.** Over a
+  boundary across longitude 180, `create_grid_polygons()` and
+  `build_tessellation()` left up to nearly all of it without a cell and said
+  nothing, or stopped with "zero cells". The grid is laid across 180 now,
+  including over boundaries more than half the globe wide or round it, and
+  with cells wider than the boundary. Edges over a degree long follow the
+  parallel, not the great circle: a box from 10 to 50 east at 50 to 55 north
+  lost a fifth of its ground. Grids whose cells and boundary edges span a
+  degree or less, away from 180, are unchanged.
+
+* **Polygons and lines without a CRS are read as degrees only when their
+  shapes fit longitude and latitude.** They were judged by the points that
+  stand for them, so planar shapes round centres within 180 and 90 were moved
+  as degrees. A boundary or `blocks` without a CRS that meets such planar
+  data is read in their plane; one apart from them (degrees beside UTM
+  metres) is judged on its own, as before.
+
+* **`compare_models()` and `evaluate_insample()` keep AICc and LOOIC for
+  copies of a layer on two datums.** Moved back to EPSG:4326, copies on
+  WGS 84 and ED50 or NAD27 could lie metres apart, and the fits were said to
+  be on different rows. They are compared from the coordinates they were
+  given with, within what PROJ's own paths between the two CRSs differ by.
+
 * **A row that a supplied fold repeats in `test` is scored once,** with a
   warning of class `spatialkit_fold_test_repeated`. It was scored as often as
   it was named.
@@ -219,6 +242,11 @@ entry says so.
   the training data. Metres and kilometres were compared as bare numbers.
 
 ## New warnings and errors
+
+* `create_grid_polygons()` warns when a grid laid in degrees leaves more than
+  a percent of `boundary` without a cell, with class
+  `spatialkit_grid_partial`, and when it reads a boundary edge over 180
+  degrees wide the short way round, across longitude 180.
 
 * `make_folds()` with blocks of a given size or `auto_range`, and
   `estimate_sac_range()`, warn on a layer that covers the globe, with class

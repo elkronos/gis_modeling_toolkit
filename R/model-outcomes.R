@@ -362,7 +362,7 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
   # chosen from the extent of its own complete rows could differ between
   # outcomes.  The row ID stands in for a response, so only rows without a
   # location are dropped here.
-  boundary <- .cv_boundary_crs(boundary, "model_outcomes")
+  boundary <- .cv_boundary_crs(boundary, "model_outcomes", data = data_sf)
   pts <- prep_model_data(data_sf, "..row_id", character(0),
                          .cv_prep_boundary(boundary, data_sf), pointize)
 

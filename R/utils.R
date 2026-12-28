@@ -1432,7 +1432,7 @@
 # inconsistent with that.
 setOldClass(c("spatialkit_rows", "sf"))
 
-.row_record_attrs <- c("dropped", "ties", "unassigned")
+.row_record_attrs <- c("dropped", "ties", "unassigned", "read_in")
 
 # Attach `value` as the `which` record of `x`, stamped and classed.
 #

@@ -2006,7 +2006,8 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #' has a CRS).  Sorting each margin separately keeps the comparison stable
 #' under the last-digit noise of a reprojection.  A row of a projected CRS
 #' with a coordinate beyond \code{.LONLAT_MOVE_MAX} is not moved and gives
-#' \code{NA} (\code{.lonlat_of_placed()}).
+#' \code{NA} (\code{.lonlat_of_placed()}).  \code{own} holds the rows in the
+#' CRS they were given in, unsorted.
 #'
 #' @param fit A \code{spatial_fit}.
 #' @return A list, or \code{NULL} when the fit's data cannot be read.
@@ -2020,15 +2021,19 @@ compare_models <- function(fits, newdata = NULL, ...) {
     if (!all(sf::st_geometry_type(g, by_geometry = TRUE) == "POINT"))
       g <- suppressWarnings(sf::st_centroid(g))
     lonlat <- !is.na(sf::st_crs(g))
+    own_g  <- g
     # A projected row with a coordinate beyond .LONLAT_MOVE_MAX is emptied
     # before the move and gives NA, which matches NA: moved from Web
     # Mercator at x = 1e20 it never came back from PROJ.
     if (lonlat) g <- suppressWarnings(.lonlat_of_placed(g))
     xy <- sf::st_coordinates(g)
     if (!length(y) || nrow(xy) != length(y)) return(NULL)
+    own <- .get_row_record(d, "read_in")
+    if (is.null(own) || !identical(nrow(own$xy), length(y)))
+      own <- list(crs = sf::st_crs(d), xy = sf::st_coordinates(own_g)[, 1:2, drop = FALSE])
     list(n = length(y), y = sort(y, na.last = TRUE),
          x1 = sort(xy[, 1L], na.last = TRUE), x2 = sort(xy[, 2L], na.last = TRUE),
-         lonlat = lonlat)
+         lonlat = lonlat, own = own)
   }, error = function(e) NULL)
 }
 
@@ -2053,13 +2058,50 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #' Within 1e-6 degrees when the data has a CRS (the fingerprint is then in
 #' EPSG:4326), otherwise within 1e-9 of the coordinates' spread plus their
 #' rounding (\code{.same_values_tol()}), in any unit and at any origin.
+#'
+#' Two copies of a layer on different datums can lie metres apart in EPSG:4326:
+#' PROJ picks the path between two datums by place, by CRS and by direction, so
+#' the way back is not always the way there.  Rows that differ there are
+#' compared again from the coordinates each layer was given with, and may differ
+#' by as much as PROJ's own paths between the two CRSs part for them.  Between
+#' CRSs on one datum the paths agree and the tolerance stays 1e-6 degrees.
 #' @keywords internal
 #' @noRd
 .same_rowset_xy <- function(a, b) {
   if (a$n != b$n || !identical(a$lonlat, b$lonlat)) return(FALSE)
   tol_xy <- if (a$lonlat) 1e-6
             else .same_values_tol(a$x1, a$x2, rel = 1e-9)
-  .rowset_close(a$x1, b$x1, tol_xy) && .rowset_close(a$x2, b$x2, tol_xy)
+  if (.rowset_close(a$x1, b$x1, tol_xy) && .rowset_close(a$x2, b$x2, tol_xy))
+    return(TRUE)
+  if (!a$lonlat || is.null(a$own) || is.null(b$own) ||
+      identical(a$own$crs, b$own$crs))
+    return(FALSE)
+  # Where the rows lie in EPSG:4326, by the direct path and by way of the
+  # other layer's CRS and back, and how far those paths part for these rows.
+  placed <- function(from, via) {
+    ll <- sf::st_crs(4326)
+    g  <- sf::st_geometry(sf::st_as_sf(as.data.frame(from$xy), coords = 1:2,
+                                       crs = from$crs, na.fail = FALSE))
+    to  <- function(g, crs) if (sf::st_crs(g) == crs) g else
+      suppressWarnings(.transform_keep_unlocated(g, crs))
+    one <- to(g, ll)
+    xy  <- sf::st_coordinates(one)[, 1:2, drop = FALSE]
+    apart <- vapply(list(to(to(g, via), ll), to(to(one, via), ll), to(to(one, from$crs), ll)),
+                    function(p) {
+                      d <- sf::st_coordinates(p)[, 1:2] - xy
+                      # 180 and -180 are one meridian.
+                      max(abs(d - 360 * round(d / 360)), na.rm = TRUE)
+                    }, numeric(1))
+    list(xy = xy, apart = max(apart))
+  }
+  tryCatch({
+    p <- placed(a$own, b$own$crs)
+    q <- placed(b$own, a$own$crs)
+    tol <- 1e-6 + p$apart + q$apart
+    is.finite(tol) && all(vapply(1:2, function(j)
+      .rowset_close(sort(p$xy[, j], na.last = TRUE), sort(q$xy[, j], na.last = TRUE), tol),
+      logical(1)))
+  }, error = function(e) FALSE)
 }
 
 #' A margin for reading two copies of the same values as one
@@ -2382,7 +2424,7 @@ compare_models_cv <- function(
     if (!("..row_id" %in% names(data_sf)))
       data_sf$`..row_id` <- seq_len(nrow(data_sf))
     .check_row_ids(data_sf$`..row_id`, "compare_models_cv")
-    boundary <- .cv_boundary_crs(boundary, "compare_models_cv")
+    boundary <- .cv_boundary_crs(boundary, "compare_models_cv", data = data_sf)
     fold_src <- tryCatch(
       prep_model_data(data_sf, response_var, predictor_vars,
                       .cv_prep_boundary(boundary, data_sf), pointize),
