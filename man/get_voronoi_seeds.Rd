@@ -28,7 +28,9 @@ boundary" gives how points are drawn in it. One in longitude and
 latitude that crosses longitude 180 is sampled on both sides, however
 it is written there (175 to 185, 175 to -175, or cut at 180, with 180
 or -180 at the cut), and the
-seeds have longitudes from -180 to 180.}
+seeds have longitudes from -180 to 180. One round a pole is sampled up
+to the pole, and a single box 360 degrees wide (that of the whole globe)
+between its two parallels.}
 
 \item{method}{How to place the seeds: \code{"kmeans"} (default; cluster
 centres of \code{sample_points}, or of points drawn in \code{boundary}),

@@ -15,7 +15,9 @@ drawn as "Sampling inside the boundary" in \code{\link[=get_voronoi_seeds]{get_v
 describes, with \code{k} as the number of points asked for; the error for a
 boundary that would take too many draws says to ask for fewer seeds.
 One in longitude and latitude that crosses longitude 180 is sampled on
-both sides, and the seeds have longitudes from -180 to 180.}
+both sides, and the seeds have longitudes from -180 to 180. One round a
+pole is sampled up to the pole, and a single box 360 degrees wide (that
+of the whole globe) between its two parallels.}
 
 \item{k}{Integer; number of random seeds.}
 
