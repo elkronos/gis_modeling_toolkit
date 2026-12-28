@@ -157,6 +157,7 @@ ensure_stable_poly_id <- function(polygons_sf,
       paste(sprintf("%s: %d", names(dropped), as.integer(dropped)), collapse = ", ")
     )
   }
+  given       <- polygons_sf
   polygons_sf <- polygons_sf[keep, , drop = FALSE]
   if (nrow(polygons_sf) == 0L)
     stop("ensure_stable_poly_id(): no polygon rows found.")
@@ -467,7 +468,7 @@ ensure_stable_poly_id <- function(polygons_sf,
                  signif(area, 9L), idx0)
   }
 
-  out <- polygons_sf[ord, , drop = FALSE]
+  out <- .int64_restore(polygons_sf[ord, , drop = FALSE], given, which(keep)[ord])
   out[[id_col]] <- seq_len(nrow(out))
   out
 }
@@ -624,7 +625,7 @@ ensure_stable_poly_id <- function(polygons_sf,
   invalid <- function(g) {
     ok <- tryCatch(suppressWarnings(sf::st_is_valid(g)),
                    error = function(e) rep(NA, length(g)))
-    ok_geos <- tryCatch(suppressWarnings(sf::st_is_valid(sf::st_set_crs(g, NA))),
+    ok_geos <- tryCatch(suppressWarnings(sf::st_is_valid(.in_plane(g))),
                         error = function(e) rep(NA, length(g)))
     !(ok %in% TRUE) | !(ok_geos %in% TRUE)
   }
@@ -641,8 +642,7 @@ ensure_stable_poly_id <- function(polygons_sf,
   # of parts.)
   still <- bad[invalid(g[bad])]
   if (length(still)) {
-    crs <- sf::st_crs(g)
-    g[still] <- sf::st_set_crs(.safe_make_valid(sf::st_set_crs(g0[still], NA)), crs)
+    g[still] <- .repair_in_plane(g0[still])
     left <- still[invalid(g[still])]
     if (length(left))
       .warn_and_log(paste0("ensure_stable_poly_id(): the repair could not make ",

@@ -75,7 +75,9 @@ it is the backend to use for many outcomes (see
 The link of the expected response is the sum of an intercept, the
 predictors and a thin plate regression spline over the coordinates,
 \code{s(..x, ..y)}.  Predictors enter linearly unless named in
-\code{smooth_vars}; factors enter as contrasts.  How smooth the surface is
+\code{smooth_vars}; factors enter as contrasts.  An NA that is a level of
+its factor (\code{addNA()}) is fitted as a level like the others; a row with
+any other missing value is dropped.  How smooth the surface is
 is estimated from the data by (fast) REML (Wood 2011).  The coordinates are
 centred and divided by one common scale before fitting.
 

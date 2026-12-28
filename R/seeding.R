@@ -80,7 +80,13 @@
 #'   Rows without a location, rows the repair leaves without a polygon,
 #'   vertices at a latitude beyond 90 and mixed dimensions are handled as
 #'   "Boundaries" in [spatialkit-geometry] says; "Sampling inside the
-#'   boundary" gives how points are drawn in it.
+#'   boundary" gives how points are drawn in it. One in longitude and
+#'   latitude that crosses longitude 180 is sampled on both sides, however
+#'   it is written there (175 to 185, 175 to -175, or cut at 180, with 180
+#'   or -180 at the cut), and the
+#'   seeds have longitudes from -180 to 180. One round a pole is sampled up
+#'   to the pole, and a single box 360 degrees wide (that of the whole globe)
+#'   between its two parallels.
 #' @param method How to place the seeds: `"kmeans"` (default; cluster
 #'   centres of `sample_points`, or of points drawn in `boundary`),
 #'   `"random"` (uniform in `boundary`) or `"provided"` (the points in
@@ -509,7 +515,7 @@ get_voronoi_seeds <- function(boundary = NULL,
           else "the sampling of random seeds inside it"
   nothing <- if (identical(method, "kmeans")) "no point of the k-means cloud can be drawn in it"
              else "no seed can be drawn in it"
-  boundary_union <- function(b)
+  boundary_union <- function(b) if (.is_lon_band(b)) sf::st_geometry(b) else
     .boundary_union(b, caller = "get_voronoi_seeds", task = task, all = TRUE,
                     nothing = nothing)
   # The rows of `boundary` sampled below are those with a location, read as
@@ -519,7 +525,8 @@ get_voronoi_seeds <- function(boundary = NULL,
   # an empty line, and the union of nothing stopped the sampling with R's
   # "no applicable method for 'st_geometry'"; a row with a vertex at 1e200
   # took every seed.  The seeds' cover is these rows.
-  located <- function(b) .boundary_located(b, "get_voronoi_seeds", nothing)
+  located <- function(b) if (.is_lon_band(b)) b else
+    .boundary_located(b, "get_voronoi_seeds", nothing)
 
   out <- switch(
     method,
@@ -553,7 +560,7 @@ get_voronoi_seeds <- function(boundary = NULL,
       boundary <- located(boundary)
       b <- boundary_union(boundary)
       pts <- .robust_st_sample(b, floor(n), "get_voronoi_seeds", nothing,
-                                remedy = .sample_remedy("random"))
+                                remedy = .sample_remedy("random"), given = boundary)
       pts_sfc <- sf::st_sfc(pts, crs = sf::st_crs(boundary))
       sf::st_sf(seed_id = seq_along(pts_sfc), method = "random",
                 geometry = pts_sfc)
@@ -573,7 +580,7 @@ get_voronoi_seeds <- function(boundary = NULL,
         b <- boundary_union(boundary)
         cloud_n <- .kmeans_cloud_size(n)
         cloud_geom <- .robust_st_sample(b, cloud_n, "get_voronoi_seeds", nothing,
-                                        remedy = .sample_remedy("kmeans"))
+                                        remedy = .sample_remedy("kmeans"), given = boundary)
         cloud_sfc <- sf::st_sfc(cloud_geom, crs = sf::st_crs(boundary))
         cloud <- sf::st_sf(geometry = cloud_sfc)
       }
@@ -791,17 +798,31 @@ get_voronoi_seeds <- function(boundary = NULL,
 #' @param plan The draw plan of \code{geom} for \code{n}, where the caller
 #'   has it (a piece of \code{.sample_by_piece()}); \code{NULL} to read it
 #'   here.
+#' @param given The boundary as it was before its repair and union, for the
+#'   box of one round the globe or a pole (\code{.globe_box()}).
 #' @return An sfc_POINT of length n.
 #' @keywords internal
 #' @noRd
 .robust_st_sample <- function(geom, n, caller = "spatialkit",
                               nothing = "no point can be drawn in it", by_piece = TRUE,
-                              remedy = .sample_remedy("random"), plan = NULL) {
+                              remedy = .sample_remedy("random"), plan = NULL,
+                              given = geom) {
   # st_sample() sizes its draw from st_area(), which on lon/lat input needs
   # lwgeom (not a dependency) when sf_use_s2() is FALSE: random and k-means
   # seeding on a lon/lat boundary failed with "package lwgeom required".
   if (.is_longlat(geom) && !isTRUE(sf::sf_use_s2()))
-    return(.with_s2(.robust_st_sample(geom, n, caller, nothing, by_piece, remedy, plan)))
+    return(.with_s2(.robust_st_sample(geom, n, caller, nothing, by_piece, remedy, plan,
+                                      given)))
+  # The box of the whole globe, or of a band of it: its own box, not cut out.
+  if (.is_lon_band(geom)) return(.sample_in_box(geom, n))
+  # A lon/lat region across longitude 180 is turned clear of it, sampled
+  # there, and the points turned back (.lon_frame()): its box, read from
+  # longitudes from -180 to 180, is every longitude but its own, and the draw
+  # placed no point in it, or never ended.
+  frame <- if (.is_longlat(geom)) .lon_frame(geom)
+  if (!is.null(frame) && !is.na(frame$off))
+    return(.unturn_lon(.robust_st_sample(.turn_lon(geom, frame$off), n, caller, nothing,
+                                         by_piece, remedy), frame$off))
   .sample_box_check(geom, caller, nothing, piece = !isTRUE(by_piece))
   # The s2 union of a lon/lat ring that holds no ground (three vertices on
   # one meridian from 80 S to 80 N) can be a line whose box has a width of
@@ -814,16 +835,28 @@ get_voronoi_seeds <- function(boundary = NULL,
   # to sf's refusal below, which draws nothing.
   if (is.null(plan)) plan <- .sample_draw_plan(geom, n)
   .sample_box_short(plan, caller, nothing, piece = !isTRUE(by_piece))
+  # Round the globe or a pole no longitude is clear: the box takes them all,
+  # and the pole, not only the ground between the outermost vertices.  sf reads
+  # that box only without lwgeom, and sf 1.1-4 does not cut the region out of
+  # a box of the whole globe, so the draw is made here (.sample_in_box()).
+  if (!is.null(frame)) {
+    attr(geom, "bbox") <- structure(.globe_box(geom, given), crs = NULL)
+    plan <- .sample_draw_plan(geom, n)
+    attr(geom, "draw_in_box") <- !any(plan$sf_refuses)
+  }
   if (isTRUE(plan$draws > .sample_draw_cap(n)) && !any(plan$sf_refuses))
     return(if (isTRUE(by_piece))
              .sample_by_piece(geom, n, NULL, caller, nothing, by_piece, remedy, whole = plan)
-           else .sample_bounded(geom, n, plan$ratio, caller))
+           else .sample_bounded(geom, n, plan$ratio, caller, nothing))
   # sf's refusal of a lon/lat region whose box is over 10^4 times its area.
   # It stops before any number is drawn, so the stream is where it was.
   box_refused <- function(e)
     grepl("sampling box is .* times larger than sampling region", conditionMessage(e))
-  pts <- try(.st_sample_quiet(geom, size = n, type = "random", exact = TRUE),
+  pts <- try(if (isTRUE(plan$longlat)) .sample_exact(geom, n, caller, nothing)
+             else .st_sample_quiet(geom, size = n, type = "random", exact = TRUE),
              silent = TRUE)
+  if (inherits(attr(pts, "condition"), "spatialkit_box_missed"))
+    stop(attr(pts, "condition"))
   if (inherits(pts, "try-error")) {
     pts <- tryCatch(.st_sample_quiet(geom, size = n, type = "random"),
                     error = function(e) if (box_refused(e)) e else stop(e))
@@ -845,6 +878,48 @@ get_voronoi_seeds <- function(boundary = NULL,
   pts
 }
 
+#' Exact sampling of a lon/lat region that ends
+#'
+#' The draws \code{sf::st_sample(exact = TRUE)} makes, one for one, so the
+#' points are the same: each asks for the points still missing.  sf goes on
+#' until it has them, without end where the region, as s2 reads it, lies
+#' outside the box of its coordinates (a band round the globe, which s2 reads
+#' as the ground beyond it).  Each draw places as many points in the box as
+#' would leave, in a region that lies in it, the number asked for; when
+#' draws in a row that asked for 400 have left none, the call stops
+#' (\code{.stop_box_missed()}).
+#'
+#' @param geom,n,caller,nothing As \code{.robust_st_sample()}.
+#' @return \code{.sample_exact()}: an sfc_POINT of length n.
+#'   \code{.stop_box_missed()} does not return.
+#' @keywords internal
+#' @noRd
+.sample_exact <- function(geom, n, caller, nothing) {
+  missed <- 0
+  draw <- function(size) {
+    p <- .st_sample_quiet(geom, size = size, type = "random", exact = FALSE)
+    missed <<- if (length(p)) 0 else missed + size
+    if (missed >= 400) .stop_box_missed(caller, nothing)
+    p
+  }
+  # Trimmed and joined in sf's order, which the attributes keep a trace of.
+  first <- draw(n)
+  if (length(first) > n) return(first[seq_len(n)])
+  size <- n - length(first)
+  if (size == 0) return(first)
+  rest <- draw(size)
+  while (length(rest) < size) rest <- c(rest, draw(size - length(rest)))
+  c(first, if (length(rest) > size) rest[seq_len(size)] else rest)
+}
+
+.stop_box_missed <- function(caller, nothing)
+  stop(errorCondition(sprintf(paste0(
+    "%s(): `boundary` cannot be sampled in longitude and latitude (no point drawn in its ",
+    "bounding box lies in it: s2 reads it as ground outside that box, as it does a band ",
+    "round the globe), so %s. Transform `boundary` to a projected CRS ",
+    "(sf::st_transform()), and call %s() again."), caller, nothing, caller),
+    class = "spatialkit_box_missed", call = NULL))
+
 #' sf::st_sample() without sf's lwgeom warning
 #'
 #' Without lwgeom (not a dependency) sf warns "coordinate ranges not
@@ -853,16 +928,76 @@ get_voronoi_seeds <- function(boundary = NULL,
 #' lon/lat boundary raised it, once or twice, in the ordinary case.  Only
 #' that warning is muffled; the draw is the same.
 #'
+#' A region \code{.robust_st_sample()} gave a box of its own (the attribute
+#' \code{draw_in_box}) is drawn by \code{.sample_in_box()}: with lwgeom
+#' installed sf reads the box again from the coordinates.
+#'
+#' @param x The region.
 #' @param ... Passed to \code{sf::st_sample()}.
 #' @return What \code{sf::st_sample()} returns.
 #' @keywords internal
 #' @noRd
-.st_sample_quiet <- function(...) withCallingHandlers(
-  sf::st_sample(...),
-  warning = function(w)
-    if (grepl("coordinate ranges not computed along great circles",
-              conditionMessage(w), fixed = TRUE))
-      invokeRestart("muffleWarning"))
+.st_sample_quiet <- function(x, ...) {
+  if (isTRUE(attr(x, "draw_in_box"))) return(.sample_in_box(x, ...))
+  withCallingHandlers(
+    sf::st_sample(x, ...),
+    warning = function(w)
+      if (grepl("coordinate ranges not computed along great circles",
+                conditionMessage(w), fixed = TRUE))
+        invokeRestart("muffleWarning"))
+}
+
+#' One draw in the box a lon/lat region carries
+#'
+#' The draw \code{sf::st_sample(exact = FALSE)} makes without lwgeom, number
+#' for number: uniform on the sphere in \code{sf::st_bbox(geom)}, as many
+#' points as leave \code{size} in the region, those outside it dropped.  A
+#' band (\code{.is_lon_band()}) is its own box, so \code{size} points are
+#' drawn, at longitudes from -180 to 180, and all are kept.
+#'
+#' @param geom An sfc in longitude and latitude, whose box may be wider than
+#'   its coordinates (\code{.globe_box()}).
+#' @param size Number of points asked for.
+#' @param ... Other arguments of \code{sf::st_sample()}, not read.
+#' @return An sfc_POINT, of length \code{size} for a band.
+#' @keywords internal
+#' @noRd
+.sample_in_box <- function(geom, size, ...) {
+  bb   <- sf::st_bbox(geom)
+  band <- .is_lon_band(geom)
+  if (band) bb[c("xmin", "xmax")] <- c(-180, 180)
+  else size <- max(1, round(size * .sample_draw_plan(geom, 1)$ratio))
+  rad <- pi / 180
+  lon <- stats::runif(size, bb[["xmin"]], bb[["xmax"]])
+  y   <- stats::runif(size, (sin(bb[["ymin"]] * rad) + 1) / 2, (sin(bb[["ymax"]] * rad) + 1) / 2)
+  pts <- sf::st_as_sf(data.frame(lon = lon, lat = asin(2 * y - 1) / rad), coords = 1:2,
+                      crs = sf::st_crs(geom))[["geometry"]]
+  if (band) pts else pts[geom]
+}
+
+#' Whether a boundary is one box 360 degrees of longitude wide
+#'
+#' The box of the whole globe, as \code{sf::st_as_sfc(sf::st_bbox(x))} gives
+#' it, or of the band between two parallels.  s2 reads its edges along the
+#' parallels, 360 degrees long, as having no length, and so the box as holding
+#' no ground.
+#'
+#' @param g An sf or sfc.
+#' @return \code{TRUE} for one lon/lat polygon with no hole whose only
+#'   vertices are the corners of such a box, else \code{FALSE}.
+#' @keywords internal
+#' @noRd
+.is_lon_band <- function(g) {
+  g <- sf::st_geometry(g)
+  if (length(g) != 1L || !.is_longlat(g)) return(FALSE)
+  rings <- unclass(g[[1L]])
+  if (inherits(g[[1L]], "MULTIPOLYGON") && length(rings) == 1L) rings <- rings[[1L]]
+  if (length(rings) != 1L || !is.matrix(rings[[1L]]) || nrow(rings[[1L]]) != 5L) return(FALSE)
+  xy <- rings[[1L]][, 1:2]
+  # Four corners, each edge along a parallel or a meridian.
+  all(is.finite(xy)) && all(abs(xy[, 2L]) <= 90) && !anyDuplicated(xy[1:4, ]) &&
+    all(rowSums(diff(xy) != 0) == 1) && abs(diff(range(xy[, 1L])) - 360) <= 1e-9
+}
 
 #' Points sf may draw in a bounding box in one draw, and in all
 #'
@@ -1144,7 +1279,7 @@ get_voronoi_seeds <- function(boundary = NULL,
   area <- plan$a1
   if (is.null(parent) && !is.null(whole) &&
       .sample_whole_bounded(whole, plan, n))
-    return(.sample_bounded(geom, n, whole$ratio, caller))
+    return(.sample_bounded(geom, n, whole$ratio, caller, nothing))
   .sample_total_check(plan, n, length(pieces), caller, nothing, remedy)
   take <- if (length(pieces) == 1L) as.numeric(n)
           else as.vector(stats::rmultinom(1L, n, area / sum(area)))
@@ -1239,12 +1374,13 @@ get_voronoi_seeds <- function(boundary = NULL,
 #' @param geom An sfc of one polygon, or the region whole.
 #' @param n Number of points.
 #' @param ratio Its box-to-area ratio, from \code{.sample_draw_plan()}.
-#' @param caller Name for the log line.
+#' @param caller,nothing As \code{.robust_st_sample()}.
 #' @return An sfc_POINT of length n (fewer, with a log line, if the draws
 #'   fall short).
 #' @keywords internal
 #' @noRd
-.sample_bounded <- function(geom, n, ratio, caller) {
+.sample_bounded <- function(geom, n, ratio, caller,
+                            nothing = "no point can be drawn in it") {
   if (!(length(ratio) == 1L && is.finite(ratio) && ratio >= 1))
     stop(sprintf("%s(): internal error: a bounded draw needs a box-to-area ratio of at least 1, not %s.",
                  caller, format(ratio)), call. = FALSE)
@@ -1252,13 +1388,18 @@ get_voronoi_seeds <- function(boundary = NULL,
   got <- list()
   have <- 0
   calls <- 0
+  asked <- 0
   max_calls <- 4 * ceiling(as.numeric(n) / per_draw) + 10
   while (have < n && calls < max_calls) {
     calls <- calls + 1
-    p <- .st_sample_quiet(geom, size = min(as.numeric(n) - have, per_draw),
+    ask   <- min(as.numeric(n) - have, per_draw)
+    asked <- asked + ask
+    p <- .st_sample_quiet(geom, size = ask,
                           type = "random", exact = FALSE, warn_if_not_integer = FALSE)
     got[[length(got) + 1L]] <- p
     have <- have + length(p)
+    # As .sample_exact(): the region lies outside its box.
+    if (have == 0 && asked >= 400 && .is_longlat(geom)) .stop_box_missed(caller, nothing)
   }
   pts <- do.call(c, got)
   if (length(pts) > n) pts <- pts[seq_len(n)]
@@ -1651,6 +1792,10 @@ voronoi_seeds_kmeans <- function(points_sf, k, set_seed = 456, nstart = NULL,
 #'   drawn as "Sampling inside the boundary" in [get_voronoi_seeds()]
 #'   describes, with `k` as the number of points asked for; the error for a
 #'   boundary that would take too many draws says to ask for fewer seeds.
+#'   One in longitude and latitude that crosses longitude 180 is sampled on
+#'   both sides, and the seeds have longitudes from -180 to 180. One round a
+#'   pole is sampled up to the pole, and a single box 360 degrees wide (that
+#'   of the whole globe) between its two parallels.
 #' @param k Integer; number of random seeds.
 #' @param set_seed Optional integer RNG seed. Default `NULL`: the seeds are
 #'   drawn from the session's random-number stream, so consecutive calls give
@@ -1714,11 +1859,17 @@ voronoi_seeds_random <- function(boundary, k, set_seed = NULL) {
   # is refused.
   task    <- "the sampling of random seeds inside it"
   nothing <- "no seed can be drawn in it"
-  boundary <- .boundary_located(boundary, "voronoi_seeds_random", nothing)
-  geom <- .boundary_union(boundary, caller = "voronoi_seeds_random", task = task,
-                          nothing = nothing)
+  # The box of the whole globe is taken as it is: the repair and the union
+  # leave no ground in it (.is_lon_band()).
+  if (.is_lon_band(boundary)) {
+    geom <- sf::st_geometry(boundary)
+  } else {
+    boundary <- .boundary_located(boundary, "voronoi_seeds_random", nothing)
+    geom <- .boundary_union(boundary, caller = "voronoi_seeds_random", task = task,
+                            nothing = nothing)
+  }
   pts <- .robust_st_sample(geom, k, "voronoi_seeds_random", nothing,
-                           remedy = .sample_remedy("k"))
+                           remedy = .sample_remedy("k"), given = boundary)
   out <- sf::st_sf(geometry = pts) |> sf::st_set_crs(sf::st_crs(boundary))
   # Same output contract as get_voronoi_seeds(), so the three seeding
   # functions are drop-in interchangeable.
@@ -1846,7 +1997,18 @@ voronoi_seeds_random <- function(boundary, k, set_seed = NULL) {
 .boundary_union <- function(b, refuse = NULL, caller = NULL, task = NULL, all = FALSE,
                             nothing = "nothing can be built or drawn in it") {
   g <- sf::st_geometry(.boundary_mend(b, refuse, caller, task, all, nothing))
-  if (.is_longlat(g)) .with_s2(sf::st_union(g)) else sf::st_union(g)
+  if (!.is_longlat(g)) return(sf::st_union(g))
+  .with_s2({
+    u     <- sf::st_union(g)
+    frame <- .lon_frame(g)
+    # Two parts that meet at 180, one of them written with -180 there, have
+    # edges 1e-16 apart, and s2 refuses the union it makes of them, as it is
+    # or turned to be sampled.  Turned first, the edges are the same.
+    if (!is.null(frame) && !is.na(frame$off) &&
+        length(.s2_refused(c(u, .turn_lon(u, frame$off)))))
+      u <- .unturn_lon(sf::st_union(.turn_lon(g, frame$off)), frame$off)
+    u
+  })
 }
 
 #' The error for a boundary row s2 refuses even repaired, or that lies

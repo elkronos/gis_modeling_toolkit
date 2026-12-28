@@ -1130,6 +1130,7 @@ determine_optimal_levels <- function(data_sf, max_levels = 12L, top_n = 3L,
   on.exit(tie_end(returnValue(tie_end), data_sf), add = TRUE)
   if (!inherits(data_sf, "sf"))
     stop("determine_optimal_levels(): `data_sf` must be an sf object.")
+  data_sf <- .int64_to_double(data_sf, c(response_var, predictor_vars))
 
   criterion <- match.arg(criterion)
   select_on <- match.arg(select_on)

@@ -309,7 +309,8 @@
 #'   warning), so re-assigning an already-assigned layer replaces the old IDs
 #'   and does not fail. Every other column is kept, including one named like
 #'   the polygons' own ID column when that is read from a fallback such as
-#'   `"id"` (a site `id` joined to cells keyed by `id`). If *no* feature
+#'   `"id"` (a site `id` joined to cells keyed by `id`). The geometry column
+#'   of `features_sf` cannot be called `polygon_id_col`. If *no* feature
 #'   falls inside any polygon
 #'   the result is empty (or all-`NA` with `keep_unassigned = TRUE`) and a
 #'   warning is raised, since the usual cause is two layers in different
@@ -354,6 +355,7 @@ assign_features_to_polygons <- function(
   }
   if (nrow(polygons_sf) == 0L)
     stop("assign_features_to_polygons(): `polygons_sf` has zero rows.")
+  polygons_sf <- .int64_ids(polygons_sf)
   tie_break <- match.arg(tie_break)
   # The record of how the cells' count was set, when they carry one: copied
   # onto the assigned rows, where summarize_by_cell() looks for it first.
@@ -528,6 +530,13 @@ assign_features_to_polygons <- function(
       "polygon IDs are read from its '%s' column and returned as `%s`."),
       polygon_id_col, id_col, polygon_id_col))
   }
+  # The polygons' shapes are not their IDs: the join's copy stopped with
+  # data.frame()'s "arguments imply differing number of rows".
+  if (identical(attr(p, "sf_column"), id_col))
+    stop(sprintf(paste0("assign_features_to_polygons(): the polygon ID column '%s' ",
+                        "(%s) is the geometry column of `polygons_sf`. Name the ",
+                        "column that holds the IDs with `polygon_id_col`."),
+                 id_col, id_source), call. = FALSE)
   # One distinct, non-missing ID per polygon.  A duplicated ID merged the
   # features of two polygons under one label (a `poly_id` repeated once gave 8
   # IDs for 9 polygons), and a missing one made the features inside that
@@ -557,21 +566,30 @@ assign_features_to_polygons <- function(
         else sprintf("`%s`", id_col))
       else ""), call. = FALSE)
 
-  # The polygons' ID travels through the join under a reserved name and is
-  # renamed to `polygon_id_col` afterwards.  Under its source name, a
+  # The polygons' ID travels through the join and the steps after it under a
+  # reserved name, and takes the name `polygon_id_col` once it is beside the
+  # features' own columns.  Renamed any earlier it met the join's own columns:
+  # `polygon_id_col = "..pre_join_row_id"` returned row numbers as the IDs,
+  # and "geometry" stopped the call.  Under its source name, a
   # features column of that name -- a site `id` joined to cells keyed by
   # `id` -- collided inside st_join() and was dropped, although the result
   # only ever gains `polygon_id_col`.
   join_id <- "..poly_id"
-  p_sel <- p[, id_col, drop = FALSE]
-  names(p_sel)[names(p_sel) == id_col] <- join_id
+  p_sel <- sf::st_sf(`..poly_id` = p[[id_col]], geometry = sf::st_geometry(p))
 
   # st_join() suffixes columns present on both sides (`poly_id.x` /
   # `poly_id.y`), which would defeat the rename below and leave
   # `polygon_id_col` absent -- silently returning zero rows.  This is reachable
   # simply by re-assigning already-assigned points, or points that came out of
   # summarize_by_cell().  Drop the colliding column(s) up front instead.
-  collide <- intersect(unique(c(polygon_id_col, join_id)), names(f))
+  # A geometry column of that name cannot be dropped.
+  if (identical(attr(f, "sf_column"), polygon_id_col))
+    stop(sprintf(paste0("assign_features_to_polygons(): the geometry column of ",
+                        "`features_sf`, '%s', has the name of the polygon ID column ",
+                        "(`polygon_id_col`). Rename it: ",
+                        "sf::st_geometry(features_sf) <- \"geometry\"."),
+                 polygon_id_col), call. = FALSE)
+  collide <- intersect(polygon_id_col, names(f))
   if (length(collide)) {
     .warn_and_log(
       "assign_features_to_polygons(): `features_sf` already carries column(s) %s, which would collide with the polygon ID column; dropping them before the spatial join. Rename them first if you need to keep them.",
@@ -580,7 +598,15 @@ assign_features_to_polygons <- function(
     f <- f[, setdiff(names(f), collide), drop = FALSE]
   }
 
-  f$`..pre_join_row_id` <- seq_len(nrow(f))
+  # The join runs on the features' geometry and row numbers alone, and the
+  # IDs are put beside the features' own columns once it is done.  sf keeps
+  # columns of its own beside the features' (`.grp_a` and `.grp_b`, with
+  # `largest`), as the steps below do: a features column of such a name was
+  # lost, or, called `.grp_b`, read as the polygon each feature overlaps
+  # most, which gave wrong IDs with nothing said.
+  f_attrs <- f
+  f <- sf::st_sf(`..pre_join_row_id` = seq_len(nrow(f)), geometry = sf::st_geometry(f))
+  attr(f, "row.names") <- attr(f_attrs, "row.names")
 
   # An empty row takes no part in the choice of the rule, whatever its type:
   # a GEOMETRYCOLLECTION EMPTY, as an overlay returns, put every polygon of
@@ -786,26 +812,26 @@ assign_features_to_polygons <- function(
     # in every frame and `tie_break` decides it (.intersects_margin()).
     if (identical(predicate, sf::st_intersects))
       join_args$join <- function(x, y, ...) .intersects_margin(x, y, bb_p)
+    else {
+      # A predicate of the caller's reads the features under their own names,
+      # and the polygons with their own geometry column and class.
+      p_attrs <- p[, id_col, drop = FALSE]
+      if (!identical(attr(p, "sf_column"), join_id))
+        names(p_attrs)[names(p_attrs) == id_col] <- join_id
+      join_args$join <- function(x, y, ...) predicate(f_attrs, p_attrs, ...)
+    }
     joined <- withCallingHandlers(
       do.call(sf::st_join, join_args),
       error = function(e)
         .stop_join_degenerate(e, f, p_sel, f, p_sel, is.na(orig_crs), is.na(crs_p)))
   }
-  # The join ran on copies (moved into the polygons' CRS, repaired); hand
-  # back the geometry the caller passed, in the CRS it arrived in, rather
-  # than a transform round trip of it.
-  joined <- sf::st_set_geometry(joined, f_geom[joined[["..pre_join_row_id"]]])
-
-  if (!identical(join_id, polygon_id_col)) {
-    names(joined)[names(joined) == join_id] <- polygon_id_col
-  }
-  if (!polygon_id_col %in% names(joined)) {
+  if (!join_id %in% names(joined)) {
     stop(sprintf(
       paste0("assign_features_to_polygons(): the spatial join did not produce ",
              "the expected '%s' column (join result has: %s). This usually ",
              "means a column-name collision between `features_sf` and ",
              "`polygons_sf`; rename the offending column in `features_sf`."),
-      polygon_id_col, paste(names(joined), collapse = ", ")
+      join_id, paste(names(joined), collapse = ", ")
     ), call. = FALSE)
   }
 
@@ -829,17 +855,20 @@ assign_features_to_polygons <- function(
     # 9 significant digits, so equal cells whose computed areas differ in the
     # last bits count as equal.  Only the polygons the tied features fall in
     # are measured, those whose areas the rule compares.
-    tie_ids <- unique(as.character(
-      joined[[polygon_id_col]][joined[["..pre_join_row_id"]] %in% tie_rows]))
+    tie_ids <- unique(
+      joined[[join_id]][joined[["..pre_join_row_id"]] %in% tie_rows])
     tie_ids <- tie_ids[!is.na(tie_ids)]
-    tie_at  <- match(tie_ids, as.character(p[[id_col]]))
+    tie_at  <- .id_pos(tie_ids, p[[id_col]])
     p_tie   <- sf::st_geometry(p)[tie_at]
     poly_areas <- s2_if_sphere(.tie_break_areas(p_tie, tie_at, nrow(p), is.na(crs_p),
                                                 s2_session))
     poly_areas[!is.finite(poly_areas)] <- Inf
-    names(poly_areas) <- tie_ids
+    # By position, not by the text of the ID (.id_pos()): neighbouring
+    # 16-digit IDs can print alike, and two overlapping polygons were then
+    # read as one, equal on every key, and the feature given to neither.
+    at_j <- .id_pos(joined[[join_id]], tie_ids)
 
-    joined$`..poly_area` <- signif(poly_areas[as.character(joined[[polygon_id_col]])], 9L)
+    joined$`..poly_area` <- signif(poly_areas[at_j], 9L)
     joined$`..poly_area`[is.na(joined$`..poly_area`)] <- Inf
 
     # Equal areas -- every cell of a regular grid, for a point on a shared
@@ -862,7 +891,6 @@ assign_features_to_polygons <- function(
       c((bb[["xmin"]] + bb[["xmax"]]) / 2, (bb[["ymin"]] + bb[["ymax"]]) / 2)
     }, numeric(2))
     vm    <- .vertex_means(p_tie)
-    at_j  <- match(as.character(joined[[polygon_id_col]]), tie_ids)
     key   <- cbind(joined[["..poly_area"]], ctr[2, at_j], ctr[1, at_j],
                    vm[at_j, 2L], vm[at_j, 1L])
     grp   <- joined[["..pre_join_row_id"]]
@@ -871,7 +899,7 @@ assign_features_to_polygons <- function(
     many  <- duplicated(joined[["..pre_join_row_id"]])
     open  <- unique(joined[["..pre_join_row_id"]][many])
     joined <- joined[!many, , drop = FALSE]
-    joined[[polygon_id_col]][joined[["..pre_join_row_id"]] %in% open] <- NA
+    joined[[join_id]][joined[["..pre_join_row_id"]] %in% open] <- NA
     unresolved_rows <- c(unresolved_rows, open)
     joined[["..poly_area"]] <- NULL
   } else {
@@ -883,10 +911,10 @@ assign_features_to_polygons <- function(
   # nearest centre, a tie to the lower-numbered one.  Then the rows each cell
   # holds are the rows its count was scored on.
   if (!is.null(count_rule)) {
-    on_edge <- .scored_edge_cells(f, p, id_col, joined, polygon_id_col, count_rule,
+    on_edge <- .scored_edge_cells(f, p, id_col, joined, join_id, count_rule,
                                   features_xy)
     if (length(on_edge$rows)) {
-      joined[[polygon_id_col]][on_edge$rows] <- on_edge$ids
+      joined[[join_id]][on_edge$rows] <- on_edge$ids
       .log_info(paste0("assign_features_to_polygons(): %d point(s) on the edge between two ",
                        "cells resolution_profile() scored were given the cell it scored ",
                        "them in, that of their nearest centre."),
@@ -898,8 +926,22 @@ assign_features_to_polygons <- function(
   # it cannot tell apart matched some, and is reported with the ties.
   unresolved_rows <- sort(unique(unresolved_rows))
   unassigned_rows <- sort(setdiff(
-    joined[["..pre_join_row_id"]][is.na(joined[[polygon_id_col]])], unresolved_rows))
-  joined[["..pre_join_row_id"]] <- NULL
+    joined[["..pre_join_row_id"]][is.na(joined[[join_id]])], unresolved_rows))
+  # The features' own columns, put together with the IDs as sf::st_join()
+  # does it.  The join ran on copies of the geometry (moved into the
+  # polygons' CRS, repaired); hand back the one the caller passed, in the CRS
+  # it arrived in, rather than a transform round trip of it.
+  row_in <- joined[["..pre_join_row_id"]]
+  ids <- stats::setNames(sf::st_drop_geometry(joined)[join_id], polygon_id_col)
+  f_geom_col <- attr(f_attrs, "sf_column")
+  if (inherits(f_attrs, "tbl_df")) {
+    joined <- dplyr::bind_cols(f_attrs[row_in, ], ids)
+  } else {
+    rows_as <- attr(joined, "row.names")
+    joined  <- cbind(as.data.frame(f_attrs)[row_in, , drop = FALSE], ids)
+    attr(joined, "row.names") <- rows_as
+  }
+  joined <- sf::st_set_geometry(sf::st_sf(joined, sf_column_name = f_geom_col), f_geom[row_in])
   if (length(unresolved_rows))
     .warn_classed("spatialkit_ties_unresolved",
                   paste0("assign_features_to_polygons(): %d of %d feature(s) match two or ",
@@ -976,8 +1018,10 @@ assign_features_to_polygons <- function(
                                         .unlocated_what(features_ll)) else "")
 
   if (!keep_unassigned) {
+    row_in <- row_in[!is.na(joined[[polygon_id_col]])]
     joined <- joined[!is.na(joined[[polygon_id_col]]), , drop = FALSE]
   }
+  joined <- .int64_restore(joined, features_sf, row_in, skip = polygon_id_col)
 
   # Stamped and classed: the record names row positions, so it must not
   # survive a subset that renumbers or removes them.
@@ -1099,7 +1143,7 @@ assign_features_to_polygons <- function(
     if (length(cid)) cid[[1L]] else NULL
   }, error = function(e) NULL)
   label <- if (is.null(idc)) as.character(bad)
-           else as.character(sf::st_drop_geometry(cells_sf)[[idc]][bad])
+           else .id_as_character(sf::st_drop_geometry(cells_sf)[[idc]][bad])
   k     <- length(bad)
   what  <- if (is.null(idc)) "row" else idc
   whats <- if (is.null(idc) && k > 1L) "rows" else what
@@ -1741,8 +1785,12 @@ assign_features_to_polygons <- function(
 #' \code{"cor_xy"}: a function of a coordinate matrix returning the full
 #' correlation matrix, with each component's separations rotated and its
 #' minor axis stretched by \code{1 / anis1} as gstat does.  Callers that hold
-#' coordinates use that.  The 3-D terms (\code{ang2}, \code{ang3},
-#' \code{anis2}) do not act on 2-D coordinates and are ignored.
+#' coordinates use that.  A second attribute, \code{"cor_sep"}, is the same
+#' correlation as a function of separations \code{(dx, dy)}, vectors of one
+#' length, for callers that average it over pairs.  The 3-D terms (\code{ang2},
+#' \code{ang3}, \code{anis2}) are not read: a caller refuses a model in which
+#' they change distances in x and y (\code{.refuse_tilted_vgm()}) before it
+#' uses the correlation.
 #'
 #' There is deliberately no special case at \code{h = 0}.  The nugget captures
 #' measurement error and variation below the sampling resolution, so two
@@ -1798,21 +1846,91 @@ assign_features_to_polygons <- function(
   ang[!is.finite(ang)] <- 0
   anis[!is.finite(anis) | anis <= 0 | anis > 1] <- 1
   if (any(anis < 1)) {
+    # gstat: ang1 is the major axis's direction, clockwise from north;
+    # the separation along the minor axis is stretched by 1 / anis1.
+    turn <- function(i, x, y) {
+      th <- ang[i] * pi / 180
+      cbind(x * sin(th) + y * cos(th), (x * cos(th) - y * sin(th)) / anis[i])
+    }
     attr(fn, "cor_xy") <- function(xy) {
       num <- 0
       for (i in seq_along(c_i)) {
-        # gstat: ang1 is the major axis's direction, clockwise from north;
-        # the separation along the minor axis is stretched by 1 / anis1.
-        th <- ang[i] * pi / 180
-        u  <- xy[, 1] * sin(th) + xy[, 2] * cos(th)
-        v  <- (xy[, 1] * cos(th) - xy[, 2] * sin(th)) / anis[i]
-        d  <- as.matrix(stats::dist(cbind(u, v)))
+        d  <- as.matrix(stats::dist(turn(i, xy[, 1], xy[, 2])))
         num <- num + c_i[i] * f_i[[i]](d, a_i[i])
+      }
+      pmin(pmax(num / total, 0), 1)
+    }
+    attr(fn, "cor_sep") <- function(dx, dy) {
+      num <- 0
+      for (i in seq_along(c_i)) {
+        p   <- turn(i, dx, dy)
+        num <- num + c_i[i] * f_i[[i]](sqrt(p[, 1]^2 + p[, 2]^2), a_i[i])
       }
       pmin(pmax(num / total, 0), 1)
     }
   }
   fn
+}
+
+# TRUE for a variogram model whose 3-D anisotropy terms change distances in x
+# and y.  gstat applies ang2 (dip), ang3 (rotation about the major axis) and
+# anis2 to 2-D separations too, with dz = 0: under vgm(0.9, "Exp", 300, 0.1,
+# anis = c(0, 80, 0, 0.9, 0.1)) the range to the north is about 30, not 300.
+# Each component's squared distance in the plane is compared with the one its
+# ang1 and anis1 alone give, so a term that does nothing there (anis2 with
+# ang2 = ang3 = 0, a dip with anis2 = 1) is not a tilt.
+.vgm_is_tilted <- function(vgm_model) {
+  if (!is.data.frame(vgm_model) || !all(c("model", "psill") %in% names(vgm_model)))
+    return(FALSE)
+  term <- function(nm, default, positive = FALSE) {
+    v <- if (nm %in% names(vgm_model)) as.numeric(vgm_model[[nm]])
+         else rep(default, nrow(vgm_model))
+    v[!is.finite(v) | (positive & v <= 0)] <- default
+    v
+  }
+  a1 <- term("ang1", 0) * pi / 180
+  a2 <- term("ang2", 0) * pi / 180
+  a3 <- term("ang3", 0) * pi / 180
+  r1 <- term("anis1", 1, TRUE)
+  r2 <- term("anis2", 1, TRUE)
+  # x and y along the model's three axes: the major axis, then the two
+  # stretched by 1 / anis1 and 1 / anis2.
+  metric <- function(i, a2, a3)
+    crossprod(rbind(
+      cos(a2) * c(sin(a1[i]), cos(a1[i])),
+      c(-cos(a3) * cos(a1[i]) - sin(a3) * sin(a2) * sin(a1[i]),
+        cos(a3) * sin(a1[i]) - sin(a3) * sin(a2) * cos(a1[i])) / r1[i],
+      c(sin(a3) * cos(a1[i]) - cos(a3) * sin(a2) * sin(a1[i]),
+        -sin(a3) * sin(a1[i]) - cos(a3) * sin(a2) * cos(a1[i])) / r2[i]))
+  use <- which(as.character(vgm_model$model) != "Nug" & vgm_model$psill > 0 &
+                 (a2 != 0 | a3 != 0))
+  any(vapply(use, function(i) {
+    flat <- metric(i, 0, 0)
+    max(abs(metric(i, a2[i], a3[i]) - flat)) > 1e-8 * max(flat)
+  }, logical(1)))
+}
+
+# Stop on such a model in a supplied `sac`.  A tilt has no meaning for points
+# in the plane, and ignoring it gave kriging_adequacy() a plain_var from
+# another model than the one gstat kriged with (kr_gain below 0), and design
+# effects two to three times too large.
+.refuse_tilted_vgm <- function(vgm_model, caller) {
+  if (.vgm_is_tilted(vgm_model))
+    stop(sprintf(paste0(
+      "%s(): the variogram model in `sac` has 3-D anisotropy terms (ang2, ang3, ",
+      "anis2) that tilt it out of the plane and change its distances in x and y, ",
+      "which has no meaning for points in two dimensions. Give the anisotropy in ",
+      "the plane alone: gstat::vgm(..., anis = c(angle, ratio))."), caller),
+      call. = FALSE)
+  invisible(NULL)
+}
+
+# Separations of the pairs of rows of a coordinate matrix, each pair once, in
+# one orientation: a correlation is the same in both.
+.pair_separations <- function(xy) {
+  k <- which(lower.tri(diag(nrow(xy))), arr.ind = TRUE)
+  list(dx = xy[k[, 1L], 1L] - xy[k[, 2L], 1L],
+       dy = xy[k[, 1L], 2L] - xy[k[, 2L], 2L])
 }
 
 # Correlation shape f(h; a) of each supported gstat family, so that the
@@ -1911,6 +2029,9 @@ assign_features_to_polygons <- function(
 #' @keywords internal
 #' @noRd
 .cell_sd <- function(x) {
+  # Plain numbers, as sd() returns: the scaling below stopped on a `units`
+  # column with no spread in a cell.
+  x <- as.numeric(x)
   s <- sd(x, na.rm = TRUE)
   if (is.finite(s) && s >= .POOL_Y_MIN) return(s)
   sc <- .spread_scaled(x[!is.na(x)])
@@ -1949,8 +2070,11 @@ assign_features_to_polygons <- function(
   if (is.null(r_bar))
     r_bar <- .cell_rbar_variogram(coords, cell_id, cor_fn, max_n = max_n,
                                   seed = seed)
-  n_i   <- table(factor(cell_id, levels = names(r_bar)))
-  n_i   <- as.numeric(n_i[names(r_bar)])
+  # `r_bar` is in the order of the cells' first rows; counted by position,
+  # since the names of two cells can be the same text (.id_pos()).
+  ids   <- unique(cell_id)
+  ids   <- ids[!is.na(ids)]
+  n_i   <- as.numeric(tabulate(.id_pos(cell_id, ids), length(ids)))
   out   <- 1 + (n_i - 1) * r_bar
   # Bounded below by 1 (independence) and above by the cell size (complete
   # redundancy); a NULL cor_fn leaves NA throughout.
@@ -2004,9 +2128,11 @@ assign_features_to_polygons <- function(
 #' and the degrees-of-freedom ratio of the within-cell variance
 #' (\code{df_ratio}, see \code{.cor_stats_from_coords()}).
 #'
-#' @return A list of two named numeric vectors, \code{rbar} and
-#'   \code{df_ratio}, one entry per cell; both \code{NA} when \code{cor_fn}
-#'   is \code{NULL}.
+#' @return A list: two named numeric vectors, \code{rbar} and
+#'   \code{df_ratio}, one entry per cell, both \code{NA} when \code{cor_fn}
+#'   is \code{NULL}; and \code{ids}, the cells' IDs in the same order.  Look
+#'   a cell up by its position there (\code{.id_pos()}), not by name: two
+#'   IDs can print alike, and the ID \code{""} matches no name.
 #' @keywords internal
 #' @noRd
 .cell_cor_stats_variogram <- function(coords, cell_id, cor_fn, max_n = 500L,
@@ -2015,8 +2141,8 @@ assign_features_to_polygons <- function(
   ids <- ids[!is.na(ids)]
   rbar <- stats::setNames(rep(NA_real_, length(ids)), as.character(ids))
   dfr  <- rbar
-  if (is.null(cor_fn)) return(list(rbar = rbar, df_ratio = dfr))
-  at_row <- split(seq_along(cell_id), factor(match(cell_id, ids), levels = seq_along(ids)))
+  if (is.null(cor_fn)) return(list(rbar = rbar, df_ratio = dfr, ids = ids))
+  at_row <- split(seq_along(cell_id), factor(.id_pos(cell_id, ids), levels = seq_along(ids)))
   for (j in seq_along(ids)) {
     idx <- at_row[[j]]
     st  <- .cor_stats_from_coords(coords[idx, , drop = FALSE], cor_fn,
@@ -2024,7 +2150,7 @@ assign_features_to_polygons <- function(
     rbar[[j]] <- st[["rbar"]]
     dfr[[j]]  <- st[["df_ratio"]]
   }
-  list(rbar = rbar, df_ratio = dfr)
+  list(rbar = rbar, df_ratio = dfr, ids = ids)
 }
 
 
@@ -2675,7 +2801,8 @@ assign_features_to_polygons <- function(
 #'   `assigned_points_sf` has no column of that name, the first of
 #'   `"poly_id"`, `"polygon_id"` and `"cell_id"` it carries is used; the
 #'   message that names the column shows only with `quiet = FALSE`. The
-#'   column of `cells_sf` is found as `cells_sf` says.
+#'   column of `cells_sf` is found as `cells_sf` says. It cannot have the
+#'   name of a column of the summary (such as `n` or `resp_mean_z`).
 #' @param agg_funs Named list of aggregation functions. Default
 #'   \code{list(mean = \(x) mean(x, na.rm = TRUE))}. Additional common options:
 #'   \code{median}, \code{sum}, \code{sd}. A single function
@@ -2700,8 +2827,9 @@ assign_features_to_polygons <- function(
 #'   from. A summarised ID that matches no cell is reported with a warning,
 #'   since the join drops it with its points; a `cells_sf` with none of
 #'   those columns, or one that is not an sf object, gives a warning and a
-#'   plain data frame (an error with `area = TRUE`). When NULL (default), a
-#'   plain data.frame/tibble is returned.
+#'   plain data frame (an error with `area = TRUE`). Its geometry column
+#'   cannot have the name of a column of the summary (such as `n`) or of the
+#'   ID column. When NULL (default), a plain data.frame/tibble is returned.
 #' @param deff Design-effect adjustment for standard errors. One of:
 #'   \describe{
 #'     \item{`1` (default)}{No adjustment; the classic IID standard error
@@ -2805,7 +2933,9 @@ assign_features_to_polygons <- function(
 #'   structure was found, whose model is a pure nugget: it is used, and gives
 #'   a design effect of 1. A `sac` with no `variogram_model` attribute, such
 #'   as a plain number or a `units` object, is a range without a correlation
-#'   function, and is set aside the same way. A `sac` fitted to residuals
+#'   function, and is set aside the same way. A model whose 3-D anisotropy
+#'   terms (gstat's `ang2`, `ang3`, `anis2`) change distances in x and y is
+#'   an error. A `sac` fitted to residuals
 #'   (`attr(sac, "detrended")` `TRUE`) is used as given, with a warning when
 #'   it corrects response columns (see "Standard errors and design effects").
 #' @param deff_max_n Cells with more than this many points are subsampled
@@ -2926,7 +3056,9 @@ assign_features_to_polygons <- function(
 #'   `cell_weight` (always), `deff_applied` and `deff_method` when a design
 #'   effect was requested (any `deff` other than 1), and `cell_area` /
 #'   `n_per_area` when `area = TRUE` ("Output columns" gives the order). An input column also called `n` is not allowed to
-#'   shadow the count.
+#'   shadow the count. For a `units` column (`sf::st_area()`'s output) the
+#'   standard deviation, the standard error and the interval's bounds are
+#'   plain numbers in the column's unit.
 #'
 #'   `deff_applied` is `TRUE` on every row when a design-effect correction
 #'   was applied (exactly when the `"deff_applied"` attribute below is
@@ -2987,7 +3119,8 @@ assign_features_to_polygons <- function(
 #'   still says what the ICCs came out as.
 #'
 #'   The ID column keeps its input type when `cells_sf`'s ID column and the
-#'   summarised IDs already have the same class. When the classes differ, both
+#'   summarised IDs already have the same class. When the classes differ, or
+#'   both are ordered factors whose levels or their order differ, both
 #'   are coerced to character in order to join (logged as a warning), and the
 #'   returned ID column is therefore character. Whole numbers are written out
 #'   in full for that (`"100000"`, never `"1e+05"`), so an integer and a
@@ -3252,6 +3385,10 @@ summarize_by_cell <- function(assigned_points_sf,
   if (!is.null(predictor_vars) && !is.character(predictor_vars))
     stop("summarize_by_cell(): `predictor_vars` must be a character vector of ",
          "column names, or NULL.", call. = FALSE)
+  id_named <- .cells_id_candidates(id_col)
+  assigned_points_sf <- .int64_ids(
+    .int64_to_double(assigned_points_sf, c(response_var, predictor_vars)), id_named)
+  cells_sf <- .int64_ids(cells_sf, id_named)
   # Whether the caller asked for a design effect at all.  Only then does the
   # result carry the per-row `deff_applied` column, so a call at the default
   # deff = 1 gains no column for it.
@@ -3346,11 +3483,14 @@ summarize_by_cell <- function(assigned_points_sf,
   # The summary keeps the ID column beside its own, so an ID column of the
   # same name was replaced by the result's ("cell_weight") or returned twice
   # ("n"); a variable of that name stopped in dplyr's words.
+  # The names made from the summarised columns are checked below, once those
+  # are known.
+  id_clash <- paste0("summarize_by_cell(): the ID column '%s' has the name of a ",
+                     "column of the summary. Rename it in `assigned_points_sf` ",
+                     "(and in `cells_sf`).")
   if (id_col %in% c("n", "cell_weight", "deff_applied", "deff_method",
                     "cell_area", "n_per_area"))
-    stop(sprintf(paste0("summarize_by_cell(): the ID column '%s' has the name of a ",
-                        "column of the summary. Rename it in `assigned_points_sf` ",
-                        "(and in `cells_sf`)."), id_col), call. = FALSE)
+    stop(sprintf(id_clash, id_col), call. = FALSE)
   if (id_col %in% c(response_var, predictor_vars))
     stop(sprintf(paste0("summarize_by_cell(): '%s' is the ID column of the cells, so it ",
                         "cannot also be summarised as `%s`."), id_col,
@@ -3466,6 +3606,8 @@ summarize_by_cell <- function(assigned_points_sf,
     na_icc <- function(why) structure(NA_real_, reason = why)
     vals <- numeric(0)
     grps <- character(0)
+    # .id_key(): cells whose 16-digit IDs print alike stay separate groups.
+    id_key <- .id_key(df[[id_col]])
     n_const <- 0L
     n_all <- 0L  # non-missing values, with a cell id or without one
     n_id  <- 0L  # those of them with a cell id
@@ -3488,7 +3630,8 @@ summarize_by_cell <- function(assigned_points_sf,
       # values nor its values centred and scaled show spread beyond their
       # rounding.  A column with spread fails .no_spread() and is read as
       # before, to the last bit.
-      x_all <- df[[v]][!is.na(df[[v]])]
+      # as.numeric(): the readings below stopped on a `units` column.
+      x_all <- as.numeric(df[[v]][!is.na(df[[v]])])
       n_all <- n_all + length(x_all)
       s_all <- sd(x_all)
       if (!is.na(s_all) &&
@@ -3504,7 +3647,7 @@ summarize_by_cell <- function(assigned_points_sf,
       # downstream ("missing value where TRUE/FALSE needed").
       ok <- !is.na(df[[v]]) & !is.na(df[[id_col]])
       n_id <- n_id + sum(ok)
-      raw <- df[[v]][ok]
+      raw <- as.numeric(df[[v]][ok])
       s <- sd(raw)
       if (is.na(s)) next
       # The same reading on the rows with a cell id.  A column with spread
@@ -3520,7 +3663,7 @@ summarize_by_cell <- function(assigned_points_sf,
         s <- sd(raw)
       }
       vals <- c(vals, (raw - mean(raw)) / s)
-      grps <- c(grps, paste(v, as.character(df[[id_col]][ok]), sep = "\r"))
+      grps <- c(grps, paste(v, id_key[ok], sep = "\r"))
     }
     grps <- factor(grps)
     k <- nlevels(grps)
@@ -3603,6 +3746,40 @@ summarize_by_cell <- function(assigned_points_sf,
                     paste(sprintf("'%s'", absent), collapse = ", "))
     present <- predictor_vars[predictor_vars %in% names(df)]
     if (length(present)) pred_num <- .resolve_numeric(df, present, "predictor")
+  }
+
+  # --- names the summary's own columns take ---
+  # The columns named after a summarised column, as .build_funs() and
+  # .pooled_columns() name them.  An ID column of such a name came back twice,
+  # or was replaced by the pooled values.
+  col_names <- function(role, cols) {
+    pre <- c(paste0(role, names(agg_funs), "_"), paste0(c("..sd_", "..se_",
+      if (!is.null(conf_level)) c("..neff_", "..df_", "..ci_lo_", "..ci_hi_"),
+      if (identical(estimate, "pooled")) c("..pooled_", "..pooled_w_", "..pooled_target_"),
+      if (!is.null(obs_level)) c("..obs_lo_", "..obs_hi_")), role))
+    as.vector(outer(pre, cols, paste0))
+  }
+  own_cols <- c(col_names("resp_", resp_num), col_names("pred_", pred_num))
+  if (id_col %in% own_cols)
+    stop(sprintf(id_clash, id_col), call. = FALSE)
+  # Inside summarise() the row count is `..n_rows` and the others start with
+  # `..out_`: an ID column of such a name was replaced by theirs.
+  if (id_col %in% c("..n_rows", paste0("..out_", own_cols)))
+    stop(sprintf(paste0("summarize_by_cell(): the ID column '%s' has the name of a ",
+                        "column the summary uses while it is computed. Rename it in ",
+                        "`assigned_points_sf` (and in `cells_sf`)."), id_col), call. = FALSE)
+  # The cells' geometry column stands beside the same columns once they are
+  # joined.  Of the same name, the summary's column was renamed ("n.y"), or
+  # written over the geometry, or the call stopped in dplyr's words.
+  if (inherits(cells_sf, "sf") && any(.cells_id_candidates(id_col) %in% names(cells_sf))) {
+    geom_col <- attr(cells_sf, "sf_column")
+    if (geom_col %in% c(id_col, "n", "cell_weight", own_cols,
+                        if (deff_requested) c("deff_applied", "deff_method"),
+                        if (isTRUE(area)) c("cell_area", "n_per_area")))
+      stop(sprintf(paste0("summarize_by_cell(): the geometry column of `cells_sf`, '%s', ",
+                          "has the name of a column of the summary. Rename it: ",
+                          "sf::st_geometry(cells_sf) <- \"geometry\"."), geom_col),
+           call. = FALSE)
   }
 
   # --- infinite values are missing values ---
@@ -3709,9 +3886,8 @@ summarize_by_cell <- function(assigned_points_sf,
   # withhold).  The group of rows with no cell id is a summary row too.
   icc_withheld <- function() {
     v <- setdiff(names(icc_reason), icc_const_cols())
-    v[vapply(v, function(col)
-      any(tapply(!is.na(df[[col]]), factor(df[[id_col]], exclude = NULL), sum) >= 2L),
-      logical(1))]
+    g <- .id_pos(df[[id_col]], unique(df[[id_col]]))
+    v[vapply(v, function(col) any(tabulate(g[!is.na(df[[col]])]) >= 2L), logical(1))]
   }
   if (use_kish) {
     icc_est  <- .kish_iccs()
@@ -3754,7 +3930,6 @@ summarize_by_cell <- function(assigned_points_sf,
       .vgm  <- vgm         # list(coords, cor_fn, max_n): per-column exact path
       .kish <- use_kish
       .const <- icc_const_cols()
-      .id   <- id_col
       # The ..se_, ..neff_, ..df_ and ..ci_ closures each call this for the
       # same column in the same cell (summarise() runs each of them over
       # every cell in turn), and on the per-column variogram path every call
@@ -3797,10 +3972,10 @@ summarize_by_cell <- function(assigned_points_sf,
           # when the column has NAs in this cell it is recomputed on those rows
           # alone; the precomputed all-rows value is reused when there are
           # none (the ordinary case, and the same number either way).
-          if (all(ok) && !is.na(dplyr::cur_group()[[.id]])) {
-            g  <- as.character(dplyr::cur_group()[[.id]])
-            rb <- if (g %in% names(.rbar)) .rbar[[g]] else NA_real_
-            dr <- if (!is.null(.dfr) && g %in% names(.dfr)) .dfr[[g]] else NA_real_
+          j <- .vgm$cell_of[dplyr::cur_group_rows()[1L]]
+          if (all(ok) && !is.na(j)) {
+            rb <- .rbar[[j]]
+            dr <- if (!is.null(.dfr)) .dfr[[j]] else NA_real_
           } else {
             rows <- dplyr::cur_group_rows()[ok]
             key  <- paste(rows, collapse = ",")
@@ -3864,7 +4039,10 @@ summarize_by_cell <- function(assigned_points_sf,
           st <- .col_stats(x)
           se <- .se_of(st)
           if (!is.finite(se) || !is.finite(st$df) || st$df <= 0) return(NA_real_)
-          mean(x, na.rm = TRUE) + side * stats::qt(.p, df = st$df) * se
+          # A plain number, as the sd and the SE are, for a `units` column
+          # (st_area()'s output) too: units refuses to add a plain number to
+          # its mean, and the call stopped.
+          as.numeric(mean(x, na.rm = TRUE)) + side * stats::qt(.p, df = st$df) * se
         }
       })
       fns[[paste0("..ci_lo_", prefix)]] <- function(x) .ci_bound(x, -1)
@@ -3987,6 +4165,7 @@ summarize_by_cell <- function(assigned_points_sf,
       }
     }
     cor_fn <- .vgm_correlation_fn(vgm_model)
+    if (!is.null(cor_fn)) .refuse_tilted_vgm(vgm_model, "summarize_by_cell")
     if (is.null(cor_fn) && .vgm_is_pure_nugget(vgm_model)) {
       # No structured component: distinct observations are uncorrelated and
       # a design effect of 1 is the exact answer, not a fallback.  It used to
@@ -4185,7 +4364,9 @@ summarize_by_cell <- function(assigned_points_sf,
       vgm_deff <- .cell_deff_variogram(coords_mat, df[[id_col]], cor_fn,
                                        max_n = deff_max_n, r_bar = vgm_rbar)
       vgm_bits <- list(coords = coords_mat, cor_fn = cor_fn, max_n = deff_max_n,
-                       df_ratio = vgm_stats$df_ratio)
+                       df_ratio = vgm_stats$df_ratio,
+                       # Each row's cell, as its position in rbar and df_ratio.
+                       cell_of = .id_pos(df[[id_col]], vgm_stats$ids))
       .msg(sprintf(
         "summarize_by_cell(): variogram deff across cells (at the cell row count): median %.3f, max %.3f",
         stats::median(vgm_deff, na.rm = TRUE), max(vgm_deff, na.rm = TRUE)
@@ -4259,7 +4440,8 @@ summarize_by_cell <- function(assigned_points_sf,
   # equal to n, sd and se NA), with no message.  Build it under a reserved
   # name and rename once nothing can shadow it.
   names(out)[names(out) == "..n_rows"] <- "n"
-  names(out) <- sub("^\\.\\.out_", "", names(out))
+  # The ID column, the first, keeps its name whatever it starts with.
+  names(out)[-1L] <- sub("^\\.\\.out_", "", names(out)[-1L])
 
   # --- a standard deviation beyond the largest double ---
   # .cell_sd() gives Inf only where the spread inside the cell is of order
@@ -4292,13 +4474,13 @@ summarize_by_cell <- function(assigned_points_sf,
   # of information about the response, not 5.  (`n` still reports rows.)
   primary_col <- if (has_resp) resp_num[[1L]] else if (has_pred) pred_num[[1L]] else NULL
   n_valid_primary <- if (is.null(primary_col)) out$n else {
-    # exclude = NULL keeps the group of rows with no cell ID (from
-    # keep_unassigned = TRUE), which is a summary row too: tapply() dropped
-    # it, and its cell_weight came out 0 beside n = 5 and a finite SE.
-    cnt <- tapply(!is.na(df[[primary_col]]), factor(df[[id_col]], exclude = NULL), sum)
-    v   <- as.numeric(cnt[match(as.character(out[[id_col]]), names(cnt))])
-    v[is.na(v)] <- 0
-    v
+    # The group of rows with no cell ID (from keep_unassigned = TRUE) is a
+    # summary row too, and NA matches NA here: tapply() dropped it, and its
+    # cell_weight came out 0 beside n = 5 and a finite SE.
+    # Counted by position (.id_pos()): by the text of the IDs, 16-digit IDs
+    # that print alike were one cell, and each got the count of all of them.
+    row_of <- .id_pos(df[[id_col]], out[[id_col]])
+    as.numeric(tabulate(row_of[!is.na(df[[primary_col]])], nrow(out)))
   }
   out$cell_weight <- n_valid_primary
 
@@ -4359,8 +4541,8 @@ summarize_by_cell <- function(assigned_points_sf,
     # is also what cell_weight is built from.
     # Same rule as the closures: rbar over the primary column's observed rows.
     at_row <- split(seq_len(nrow(df)), factor(match(df[[id_col]], out[[id_col]]), levels = seq_len(nrow(out))))
+    vgm_at <- .id_pos(out[[id_col]], vgm_stats$ids)
     rb <- vapply(seq_len(nrow(out)), function(i) {
-      cell <- out[[id_col]][i]
       all_rows <- at_row[[i]]
       # `primary_col` is NULL when neither response_var nor predictor_vars was
       # supplied (see its definition above), and df[[NULL]] aborts with
@@ -4373,9 +4555,9 @@ summarize_by_cell <- function(assigned_points_sf,
         all_rows
       else
         all_rows[!is.na(df[[primary_col]][all_rows])]
-      if (!is.na(cell) && length(rows) == length(all_rows)) {
-        v <- vgm_rbar[as.character(cell)]
-        if (is.finite(v)) unname(v) else 0
+      if (!is.na(vgm_at[i]) && length(rows) == length(all_rows)) {
+        v <- vgm_rbar[[vgm_at[i]]]
+        if (is.finite(v)) v else 0
       } else {
         .rbar_from_coords(coords_mat[rows, , drop = FALSE], cor_fn, max_n = deff_max_n)
       }
@@ -4388,7 +4570,7 @@ summarize_by_cell <- function(assigned_points_sf,
     # which is at the primary variable's non-missing count.  The two agree
     # wherever that variable is complete.
     deff_rows <- if (is.null(vgm_deff)) NULL else
-      unname(vgm_deff[as.character(out[[id_col]])])
+      unname(vgm_deff[vgm_at])
     attr(out, "deff_applied") <- list(
       method    = "variogram",
       deff      = d_i,
@@ -4537,7 +4719,9 @@ summarize_by_cell <- function(assigned_points_sf,
         # for 30 points; 46 for 23 after st_cast(., "POLYGON") split a
         # multi-part cell and each piece kept its poly_id).  Nothing checked
         # it, and the inflated total is easy to mistake for a real count.
-        if (anyDuplicated(cells_slim[[cells_id]]))
+        # any(duplicated()), not anyDuplicated(): bit64 has no method for the
+        # latter, which took distinct negative integer64 IDs for one.
+        if (any(duplicated(cells_slim[[cells_id]])))
           .warn_and_log(paste0("summarize_by_cell(): `cells_sf$%s` has %d ",
                                "duplicated value(s), so each summary row is ",
                                "repeated once per matching cell and totals such ",
@@ -4551,11 +4735,18 @@ summarize_by_cell <- function(assigned_points_sf,
         # Join on the native type when both sides already agree.  Coercing
         # unconditionally made the returned ID type depend on an unrelated
         # argument and turned integer IDs into "1", "10", "2", ...
-        if (!identical(class(out[[id_col]]), class(cells_slim[[id_col]]))) {
+        # Two ordered factors agree only with the same levels in the same
+        # order: dplyr joins no others, and dropping the empty cells' levels
+        # from one side stopped the call.
+        levels_differ <- is.ordered(out[[id_col]]) && is.ordered(cells_slim[[id_col]]) &&
+          !identical(levels(out[[id_col]]), levels(cells_slim[[id_col]]))
+        if (levels_differ ||
+            !identical(class(out[[id_col]]), class(cells_slim[[id_col]]))) {
           .log_warn(
-            "summarize_by_cell(): cells_sf$%s is <%s> but the summarised IDs are <%s>; coercing both to character to join, so the returned '%s' column is character.",
+            "summarize_by_cell(): cells_sf$%s is <%s> but the summarised IDs are <%s>%s; coercing both to character to join, so the returned '%s' column is character.",
             id_col, paste(class(cells_slim[[id_col]]), collapse = "/"),
-            paste(class(out[[id_col]]), collapse = "/"), id_col
+            paste(class(out[[id_col]]), collapse = "/"),
+            if (levels_differ) " with other levels" else "", id_col
           )
           out[[id_col]] <- .id_as_character(out[[id_col]])
           cells_slim[[id_col]] <- .id_as_character(cells_slim[[id_col]])
@@ -4586,7 +4777,7 @@ summarize_by_cell <- function(assigned_points_sf,
         icc_attr    <- attr(out, "icc")
         pooled_attr <- attr(out, "pooled")
         rule_attr   <- attr(out, "count_rule")
-        pre_join_id <- as.character(out[[id_col]])
+        pre_join_id <- out[[id_col]]
 
         # The summary row without an ID holds the features in no cell; a cell
         # whose own ID is missing is not theirs.
@@ -4633,12 +4824,12 @@ summarize_by_cell <- function(assigned_points_sf,
           # as c(2, NA, NA, ...).
           flds <- if (identical(deff_attr$method, "fixed")) character(0)
                   else c("deff", "deff_rows", "rbar")
+          at <- .id_pos(out[[id_col]], pre_join_id)
+          at[is.na(out[[id_col]])] <- NA_integer_
           for (fld in flds) {
             v <- deff_attr[[fld]]
-            if (!is.null(v) && length(v) == length(pre_join_id)) {
-              lookup <- stats::setNames(v, pre_join_id)
-              deff_attr[[fld]] <- unname(lookup[as.character(out[[id_col]])])
-            }
+            if (!is.null(v) && length(v) == length(pre_join_id))
+              deff_attr[[fld]] <- unname(v[at])
           }
           attr(out, "deff_applied") <- deff_attr
         }
@@ -4653,15 +4844,43 @@ summarize_by_cell <- function(assigned_points_sf,
 # as.character() writes a double in scientific notation from 1e5 on
 # ("1e+05") but an integer or a string in full ("100000"), so a join across
 # ID classes lost every cell whose double ID R prints that way.  Whole
-# numbers are written out digit by digit, and anything else as
+# numbers are written out digit by digit, whatever their size (sprintf() gives
+# every digit of a double, and as.character() can give two neighbours of
+# 2^53 or more one text, which merged them), and anything else as
 # as.character() writes it (format(scientific = FALSE) would pad every
 # element to a common width).
 .id_as_character <- function(x) {
   if (!is.double(x) || is.object(x)) return(as.character(x))
   out   <- as.character(x)
-  whole <- is.finite(x) & x == trunc(x) & abs(x) < 2^53
+  whole <- is.finite(x) & x == trunc(x)
   out[whole] <- sprintf("%.0f", x[whole] + 0)   # + 0 turns -0 into 0
   out
+}
+
+
+# The position of each ID of `x` in `table`, as match() gives it on the
+# values.  as.character() can write distinct 16-digit doubles as one text
+# (1680100000000000 to 1680100000000005 are all "1.6801e+15" in R 4.3.3), and
+# factor(), tapply() and a lookup by name, which go through that text, made
+# one cell of them.  A lookup by name also finds nothing for the ID "".  IDs
+# of a class (factor, Date) are compared as text.
+.id_pos <- function(x, table) {
+  if (is.object(x) || is.object(table))
+    return(match(as.character(x), as.character(table)))
+  match(x, table)
+}
+
+
+# A text for each ID that is the same for two rows only when their IDs are:
+# as.character(), and with the ID's position added when two distinct IDs
+# print alike.  Left as as.character() gives it otherwise, since the order of
+# the groups, and so the last bits of a sum over them, follows the text.
+.id_key <- function(x) {
+  key <- as.character(x)
+  if (is.object(x)) return(key)
+  u <- unique(x)
+  if (anyDuplicated(as.character(u))) key <- paste(key, match(x, u))
+  key
 }
 
 
@@ -4863,7 +5082,7 @@ summarize_by_cell <- function(assigned_points_sf,
   layer <- .empty_unlocated(layer, .beyond_pole_rows(layer), lat = TRUE)
   if (!all(sf::st_geometry_type(layer, by_geometry = TRUE) == "POINT"))
     layer <- .xy_if_mixed(
-      if (is.null(caller)) coerce_to_points(layer, "auto")
+      if (is.null(caller)) .points_for_xy(layer)
       else .pointize_auto(layer, caller, arg))
   given <- unname(sf::st_coordinates(layer)[, 1:2, drop = FALSE])
   far_given <- abs(given[, 1L]) > .POOL_XY_MAX | abs(given[, 2L]) > .POOL_XY_MAX

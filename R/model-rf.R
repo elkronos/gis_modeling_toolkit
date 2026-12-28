@@ -513,6 +513,9 @@ fit_rf_model <- function(data_sf, response_var, predictor_vars,
   if (!is.numeric(y))
     stop(sprintf("fit_rf_model(): response '%s' is not numeric.", response_var),
          call. = FALSE)
+  # A one-dimensional array (a column from tapply() or table()) is read by
+  # ranger as a matrix response, and refused with a text about survival data.
+  if (length(dim(y)) == 1L) y <- as.vector(y)
   n_unique <- length(unique(y[is.finite(y)]))
   if (n_unique <= 2L)
     .log_warn(paste0("fit_rf_model(): response '%s' has %d distinct values. A ",
@@ -1017,7 +1020,7 @@ predict.rf_fit <- function(object, newdata = NULL, ...) {
                        c("object", "data", "..."))
   .check_dots(list(...), "predict.rf_fit", allowed = ranger_ok)
   if (is.null(newdata)) return(fitted(object))
-  .check_predict_newdata(newdata, object, "predict.rf_fit")
+  newdata <- .check_predict_newdata(newdata, object, "predict.rf_fit")
 
   n_orig  <- nrow(newdata)
   # newdata is read in x and y when it mixes XY and XYZ (or XYM) geometries:

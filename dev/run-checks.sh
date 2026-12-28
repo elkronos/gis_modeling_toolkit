@@ -33,7 +33,7 @@ echo "==> checking required packages"
 Rscript -e '
 need <- c("devtools", "roxygen2", "testthat", "sf", "dplyr", "logger", "digest")
 opt  <- c("sp", "GWmodel", "gstat", "FNN", "Matrix", "geometry",
-          "ggplot2", "patchwork", "tibble", "knitr", "rmarkdown", "loo")
+          "ggplot2", "patchwork", "tibble", "knitr", "rmarkdown", "loo", "bit64")
 miss <- need[!vapply(need, requireNamespace, logical(1), quietly = TRUE)]
 if (length(miss)) {
   cat("MISSING (required):", paste(miss, collapse = ", "), "\n")

@@ -539,8 +539,9 @@
 #' times the column's spread; every other column is returned as it is, so a
 #' fit on such columns gives what it gave to the last bit.  A column of
 #' times, dates or time differences (\code{POSIXt}, \code{Date},
-#' \code{difftime}), which \code{lm()} reads as numbers, is read as the
-#' same numbers.  A column of one value is returned as it is, and is
+#' \code{difftime}) or of measurements with a unit (\code{units}), which
+#' \code{lm()} reads as numbers, is read as the same numbers: a
+#' \code{units} value stops when it is compared with a plain number.  A column of one value is returned as it is, and is
 #' dropped by the fit.
 #'
 #' @param P A numeric matrix or a data frame of predictor columns.
@@ -554,7 +555,7 @@
   centres <- numeric(ncol(P))
   for (j in seq_len(ncol(P))) {
     v <- if (is.data.frame(P)) P[[j]] else P[, j]
-    if (inherits(v, c("POSIXt", "Date", "difftime"))) v <- as.numeric(v)
+    if (inherits(v, c("POSIXt", "Date", "difftime", "units"))) v <- as.numeric(v)
     if (!is.numeric(v) || is.matrix(v)) next
     f <- v[is.finite(v)]
     if (length(f) < 2L || !(max(abs(f)) > 0)) next

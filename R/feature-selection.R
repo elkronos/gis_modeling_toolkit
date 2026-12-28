@@ -443,6 +443,7 @@ select_features_forward <- function(train_sf, response_var, candidate_vars,
   if (response_var %in% candidate_vars)
     stop(sprintf(paste0("select_features_forward(): the response '%s' is also in ",
                         "`candidate_vars`."), response_var), call. = FALSE)
+  train_sf <- .int64_to_double(train_sf, c(response_var, candidate_vars))
   bad <- setdiff(c(response_var, candidate_vars),
                  make.names(c(response_var, candidate_vars)))
   if (length(bad))

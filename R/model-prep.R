@@ -28,6 +28,15 @@
 #' A small planar survey inside the lon/lat envelope is read as degrees, so
 #' set the CRS on \code{data_sf} if the data are planar.
 #'
+#' A response or predictor of class \code{integer64} (bit64; \pkg{arrow},
+#' database drivers and \code{data.table::fread()} return it) comes back as
+#' double, here and in every function that reads such a column, whether or not
+#' bit64 is loaded.  Its \code{NA} stays \code{NA}, and a value beyond
+#' \eqn{2^{53}} is rounded to the nearest double.
+#' The other columns, row IDs among them, are read the same way where the
+#' class would be lost: a whole number a double cannot hold exactly is then
+#' returned as text.
+#'
 #' The response may not appear in \code{predictor_vars}.  Using it as its own
 #' predictor is leakage no backend catches (an out-of-bag \eqn{R^2} near 1 in
 #' the random forest, a silently reduced design matrix in GWR, duplicated
@@ -218,6 +227,9 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
   if (length(miss))
     stop("prep_model_data(): missing required column(s): ",
          paste(miss, collapse = ", "), call. = FALSE)
+  # The other columns are read as IDs are: the rows are subset here and in
+  # every cross-validation, and a `fit_fn` can use such a column.
+  data_sf <- .int64_ids(.int64_to_double(data_sf, req_cols))
   # setdiff(names(x), "y") names the geometry column too, and a column that
   # holds a list is no variable; both stopped below with base R's message.
   geom_col <- attr(data_sf, "sf_column")
@@ -274,7 +286,7 @@ prep_model_data <- function(data_sf, response_var, predictor_vars,
   ll_given <- .is_longlat(data_sf)
   if (!all(sf::st_geometry_type(data_sf, by_geometry = TRUE) == "POINT")) {
     data_sf <- .xy_if_mixed(tryCatch(
-      coerce_to_points(.empty_unlocated(.xy_if_mixed_or_m(data_sf), lat = TRUE), pointize),
+      .points_for_xy(.empty_unlocated(.xy_if_mixed_or_m(data_sf), lat = TRUE), pointize),
       spatialkit_features_degenerate = function(e)
         .pointize_refused(e, "prep_model_data", pointize)))
   }
@@ -938,21 +950,47 @@ gp_lengthscale_bounds <- function(coords_xy, q_small = 0.25, max_n = 1000L) {
 }
 
 
+#' Points a function only reads for their x and y
+#'
+#' \code{coerce_to_points()}, without its warning of class
+#' \code{"spatialkit_zm_dropped"}: the caller hands it a copy that does not
+#' mix dimensions and carries no M, and does not return the points, so a Z
+#' left out of them is not something it has to say.
+#'
+#' @param x,mode As for \code{coerce_to_points()}.
+#' @return \code{coerce_to_points(x, mode)}.
+#' @keywords internal
+#' @noRd
+.points_for_xy <- function(x, mode = "auto") {
+  done <- .answer_for_classed("spatialkit_zm_dropped")
+  on.exit(done(), add = TRUE)
+  coerce_to_points(x, mode)
+}
+
 #' Reduce the caller's layer to points, or refuse in the caller's words
 #'
 #' \code{coerce_to_points(x, "auto")}, whose refusal of a polygon s2 cannot
 #' take a centroid of, or of a centroid GEOS puts outside its feature, is
 #' raised again by \code{.pointize_refused()}, naming \code{caller} and
-#' \code{arg}.  Other conditions are passed on.
+#' \code{arg}.  Other conditions are passed on, save the one
+#' \code{.points_for_xy()} answers for.
 #'
 #' @param x The layer, row for row with the caller's argument unless
 #'   \code{at} says otherwise.
 #' @param caller,arg,at,n As for \code{.pointize_refused()}.
+#' @param beside \code{NULL}, or the layer whose coordinates \code{x} is
+#'   measured against.  When neither has a CRS and \code{beside} is not read
+#'   as degrees, \code{x} is not either: a few lines of a planar layer, tested
+#'   alone, were given midpoints computed in degrees.
 #' @return \code{coerce_to_points(x, "auto")}.
 #' @keywords internal
 #' @noRd
-.pointize_auto <- function(x, caller, arg, at = NULL, n = NULL) {
-  tryCatch(coerce_to_points(x, "auto"),
+.pointize_auto <- function(x, caller, arg, at = NULL, n = NULL, beside = NULL) {
+  if (!is.null(beside) && is.na(sf::st_crs(x)) && is.na(sf::st_crs(beside)) &&
+      (identical(attr(beside, "crs_assumed"), "none") ||
+       !isTRUE(.looks_like_lonlat(beside)$lonlat)))
+    attr(x, "crs_assumed") <- "none"
+  tryCatch(.points_for_xy(x),
            spatialkit_features_degenerate = function(e)
              .pointize_refused(e, caller, arg = arg, at = at, n = n))
 }

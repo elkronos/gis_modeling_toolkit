@@ -67,7 +67,9 @@ observation noise.  A \code{gwr_fit} and a \code{gam_fit} likewise give
 the standard error of the fitted value.  For the Bayesian predictive
 SD, the one that goes with
 prediction intervals and \code{cv_bayes()}'s calibration, pass
-\code{type = "predict"} as well.}
+\code{type = "predict"} as well.  When a backend's draws fail on some
+rows, the surface has predictions only, with a warning of class
+\code{spatialkit_se_failed} that gives the cause.}
 
 \item{...}{Passed to \code{predict()}, e.g. \code{type = "predict"} for a
 \code{bayesian_fit}.  Not \code{draws} or \code{se.fit}, which this
@@ -77,7 +79,10 @@ function sets itself and refuses here.}
 An \code{sf} POINT layer with a \code{.pred} column, and
 \code{.pred_se} when \code{se = TRUE} and the backend gives one.  A
 \code{.pred_se} column that a supplied \code{grid} carries from an
-earlier surface is removed when this call adds none.  For an
+earlier surface is removed when this call adds none, and a
+\code{.pred} column is replaced; when either is a predictor of the
+model, a warning of class \code{spatialkit_predictor_replaced} says so.
+For an
 auto-generated grid the resolution is attached as attribute
 \code{"cell_size"}.  For a user-supplied \code{grid} it is only whatever
 \code{"cell_size"} attribute that object already carried.  That is usually

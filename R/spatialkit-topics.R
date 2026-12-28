@@ -62,7 +62,10 @@
 #' the points and cover of a builder, is read in x and y when it mixes
 #' dimensions or its geometries carry M (XYM or XYZM). [coerce_to_points()]
 #' reduces a geometry that carries M in x and y as well, with the same
-#' warning; its page gives the exceptions.
+#' warning, and drops Z from all of its points, with that warning, when only
+#' some of them would have one. Its page gives the exceptions, one of which
+#' (points that carry M beside an empty geometry) leaves points that mix
+#' dimensions.
 #'
 #' @section Rows without a location:
 #' A row has no location when its geometry is empty, or one of its
@@ -313,6 +316,25 @@ NULL
 #'   Raised by [make_folds()] too, for an argument its `method` does not
 #'   read, such as `block_size` or `group_var` with the default
 #'   `"random_kfold"`: name the `method` that reads it.
+#' * `spatialkit_fold_info_types`. Raised by [cv_spatial()]. The
+#'   `fold_info_fn` returned a value or a `..per_row` column of a different
+#'   type from fold to fold, so the column is returned as character. Return
+#'   one type on every fold. Fields: `columns`.
+#' * `spatialkit_fold_test_repeated`. Raised by every `cv_*()` function,
+#'   [compare_models_cv()] and [fold_separation()]. A supplied fold names a
+#'   row more than once in `test`; the row is held out and scored once.
+#'   Remove the repeats, or put them in different folds for repeated
+#'   cross-validation. Fields: `folds` and `n_repeats`.
+#' * `spatialkit_global_distances`. Raised by [make_folds()] when
+#'   `block_size` or `auto_range` sizes the blocks, or `buffer` or `phi` is a
+#'   range measured in Web Mercator, by [estimate_sac_range()]
+#'   and [cv_block_size_sweep()], by [fold_separation()] when the range it is
+#'   given is a length in Web Mercator, and by the `cv_*()` functions,
+#'   [compare_models_cv()] and [model_outcomes()] when they build blocks of a
+#'   size in CRS units. No local projection fits the lon/lat layer, or the
+#'   lon/lat `boundary` it takes its CRS from, so
+#'   distances are measured in Web Mercator and are not true metres. See
+#'   "Layers that cover the globe" in [make_folds()].
 #' * `spatialkit_gp_adequacy`. Raised by [fit_bayesian_spatial_model()],
 #'   [cv_bayes()] and [cv_spatial()]. The basis of the Bayesian GP is too
 #'   coarse: the posterior asks for a shorter length-scale than it resolves,
@@ -386,7 +408,9 @@ NULL
 #'   are `NA` there. Install \pkg{Matrix}, or reinstall \pkg{FNN}. Fields:
 #'   `limit`, `levels` and `missing`.
 #' * `spatialkit_new_levels`. Raised by [predict.bayesian_fit()] and
-#'   [predict.gam_fit()]. Rows carry a level of a categorical predictor that the model was not fitted with,
+#'   [predict.gam_fit()], and by [fitted.bayesian_fit()]
+#'   on a copy of a fit given other data. Rows carry a level of a categorical
+#'   predictor that the model was not fitted with,
 #'   so their predictions are `NA`. The warning names the predictor, the
 #'   levels and the number of rows.
 #' * `spatialkit_nndm_out_of_reach`. Raised by [make_folds()] with `method =
@@ -481,6 +505,12 @@ NULL
 #' * `spatialkit_predict_failed`. Raised by [predict.bayesian_fit()]. The
 #'   posterior draw failed, and every prediction is `NA`. The message gives
 #'   the cause.
+#' * `spatialkit_predictor_replaced`. Raised by [area_of_applicability()]
+#'   and [predict_surface()]. A predictor of the model is named like a column
+#'   the function adds (`DI`, `DI_location`, `AOA`; `.pred`, `.pred_se`), so
+#'   the returned layer no longer holds its values. The results are right;
+#'   do not call `predict()` on that layer, or refit with the predictor
+#'   renamed. Fields: `columns`.
 #' * `spatialkit_repeated_locations`. Raised by [summarize_by_cell()] with
 #'   `obs_level` and [resolution_profile()] with an `estimate`. Rows share a
 #'   location, so the interval or `loo` describes a further observation at a
@@ -525,6 +555,10 @@ NULL
 #'   standard deviation is beyond the largest double, so its `..sd_*` is
 #'   `Inf` and its standard errors and interval are `NA`. Divide the column
 #'   by a power of ten. Fields: `columns` and `cells`.
+#' * `spatialkit_se_failed`. Raised by [predict_surface()] with `se = TRUE`.
+#'   The `predict(draws = TRUE)` method of a backend failed on some rows, so
+#'   the surface has no `.pred_se`. The message gives the cause. Fields:
+#'   `rows`, the first and last row of the chunk that failed.
 #' * `spatialkit_size_not_reached`. Raised by [resolution_profile()],
 #'   [select_resolution()] and [get_voronoi_seeds()]. A size does not give
 #'   the count it asks for (fewer than two cells, or more than k-means can
@@ -573,7 +607,8 @@ NULL
 #'   [ensure_stable_poly_id()], [predict_surface()] and
 #'   [area_of_applicability()]. A layer that mixes XY and XYZ (or XYM)
 #'   geometries came back in XY, or [coerce_to_points()] reduced geometries
-#'   that carry M in x and y. See "Mixed dimensions, Z and M" in
+#'   that carry M in x and y, or dropped Z from the points of a layer because
+#'   only some of them had one. See "Mixed dimensions, Z and M" in
 #'   [spatialkit-geometry]. Fields: `rows`, the rows that carried Z or M.
 #'
 #' @seealso [spatialkit_quiet()] for the console log, [spatialkit-options]

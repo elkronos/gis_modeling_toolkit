@@ -150,7 +150,8 @@ jobs:
       # semantics that folds$assignment and cv$predictions inherit went
       # untested.  spdep is the independent reference the Moran's I tests
       # compare the regression-residual moments against; without it that
-      # comparison skips.
+      # comparison skips.  bit64 makes the integer64 columns and IDs whose
+      # reading test-review3-F1.R and test-review3-R4.R check.
       - uses: r-lib/actions/setup-r-dependencies@v2
         timeout-minutes: 40
         with:
@@ -171,12 +172,13 @@ jobs:
             any::mgcv
             any::tibble
             any::spdep
+            any::bit64
           needs: check
 
       - name: Confirm optional backends are installed
         run: |
           for (p in c("sp", "GWmodel", "gstat", "FNN", "Matrix", "geometry",
-                      "ranger", "mgcv", "tibble", "spdep")) {
+                      "ranger", "mgcv", "tibble", "spdep", "bit64")) {
             if (!requireNamespace(p, quietly = TRUE))
               stop("Backend package not installed: ", p)
           }

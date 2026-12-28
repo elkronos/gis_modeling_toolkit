@@ -36,7 +36,8 @@ numeric, are skipped with a warning.}
 \code{assigned_points_sf} has no column of that name, the first of
 \code{"poly_id"}, \code{"polygon_id"} and \code{"cell_id"} it carries is used; the
 message that names the column shows only with \code{quiet = FALSE}. The
-column of \code{cells_sf} is found as \code{cells_sf} says.}
+column of \code{cells_sf} is found as \code{cells_sf} says. It cannot have the
+name of a column of the summary (such as \code{n} or \code{resp_mean_z}).}
 
 \item{agg_funs}{Named list of aggregation functions. Default
 \code{list(mean = \(x) mean(x, na.rm = TRUE))}. Additional common options:
@@ -63,8 +64,9 @@ list and order \code{\link[=assign_features_to_polygons]{assign_features_to_poly
 from. A summarised ID that matches no cell is reported with a warning,
 since the join drops it with its points; a \code{cells_sf} with none of
 those columns, or one that is not an sf object, gives a warning and a
-plain data frame (an error with \code{area = TRUE}). When NULL (default), a
-plain data.frame/tibble is returned.}
+plain data frame (an error with \code{area = TRUE}). Its geometry column
+cannot have the name of a column of the summary (such as \code{n}) or of the
+ID column. When NULL (default), a plain data.frame/tibble is returned.}
 
 \item{deff}{Design-effect adjustment for standard errors. One of:
 \describe{
@@ -170,7 +172,9 @@ names the rejection. The exception is a \code{sac} refused because no spatial
 structure was found, whose model is a pure nugget: it is used, and gives
 a design effect of 1. A \code{sac} with no \code{variogram_model} attribute, such
 as a plain number or a \code{units} object, is a range without a correlation
-function, and is set aside the same way. A \code{sac} fitted to residuals
+function, and is set aside the same way. A model whose 3-D anisotropy
+terms (gstat's \code{ang2}, \code{ang3}, \code{anis2}) change distances in x and y is
+an error. A \code{sac} fitted to residuals
 (\code{attr(sac, "detrended")} \code{TRUE}) is used as given, with a warning when
 it corrects response columns (see "Standard errors and design effects").}
 
@@ -299,7 +303,9 @@ numeric response and predictor, \verb{..neff_*} / \verb{..df_*} / \verb{..ci_lo_
 \code{cell_weight} (always), \code{deff_applied} and \code{deff_method} when a design
 effect was requested (any \code{deff} other than 1), and \code{cell_area} /
 \code{n_per_area} when \code{area = TRUE} ("Output columns" gives the order). An input column also called \code{n} is not allowed to
-shadow the count.
+shadow the count. For a \code{units} column (\code{sf::st_area()}'s output) the
+standard deviation, the standard error and the interval's bounds are
+plain numbers in the column's unit.
 
 \code{deff_applied} is \code{TRUE} on every row when a design-effect correction
 was applied (exactly when the \code{"deff_applied"} attribute below is
@@ -360,7 +366,8 @@ they were positive enough to apply, so a result with no \code{"deff_applied"}
 still says what the ICCs came out as.
 
 The ID column keeps its input type when \code{cells_sf}'s ID column and the
-summarised IDs already have the same class. When the classes differ, both
+summarised IDs already have the same class. When the classes differ, or
+both are ordered factors whose levels or their order differ, both
 are coerced to character in order to join (logged as a warning), and the
 returned ID column is therefore character. Whole numbers are written out
 in full for that (\code{"100000"}, never \code{"1e+05"}), so an integer and a

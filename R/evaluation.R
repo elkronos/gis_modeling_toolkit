@@ -1075,8 +1075,8 @@ residual_morans_i <- function(fit,
   # the dimension of its first geometry, and GEOS does not read M.  No
   # points are returned, so nothing is said.
   coords <- tryCatch({
-    pts <- ensure_projected(.xy_if_mixed(coerce_to_points(
-      .xy_if_mixed_or_m(fit$data_sf), "auto")))
+    pts <- ensure_projected(.xy_if_mixed(.points_for_xy(
+      .xy_if_mixed_or_m(fit$data_sf))))
     sf::st_coordinates(pts)[, 1:2, drop = FALSE]
   }, error = function(e) NULL)
 
@@ -1695,6 +1695,8 @@ evaluate_insample <- function(fits, newdata = NULL, ...) {
     return(!all(vapply(rs[-1L], .same_rowset_xy, logical(1), rs[[1L]])))
   }
   if (!isTRUE(n < nrow(newdata))) return(FALSE)
+  newdata <- .int64_to_double(
+    newdata, unlist(lapply(fits, function(f) c(f$response_var, f$predictor_vars))))
   d <- sf::st_drop_geometry(newdata)
   scored <- lapply(fits, function(f) tryCatch({
     y <- suppressWarnings(as.numeric(d[[f$response_var]]))
@@ -2128,7 +2130,8 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #'   splits (\code{blockCV::cv_spatial()} returns one as
 #'   \code{$folds_ids}).  Train and test must be disjoint (a fold that
 #'   trains on its own test rows is not a cross-validation split and is refused
-#'   with an error), and IDs naming no row in the prepared data are dropped with
+#'   with an error), a row named more than once in one fold's \code{test} is
+#'   held out once there, with a warning, and IDs naming no row in the prepared data are dropped with
 #'   a logged count (expected when rows were removed for missing values; a sign
 #'   the folds came from other data when they were not).  When it is
 #'   \code{NULL}, one set of \code{block_kfold} folds is built and every
@@ -2145,9 +2148,14 @@ compare_models <- function(fits, newdata = NULL, ...) {
 #'   \code{make_folds(method = "knndm", prediction_points = )} builds folds
 #'   matched to them.
 #' @param boundary Optional polygon sf/sfc.  When the folds are built here,
-#'   the block grid is clipped to it, as in \code{\link{make_folds}()}.  It
-#'   is also passed to each backend's \code{cv_*()} function, which projects
-#'   the data to its CRS before fitting, with supplied \code{folds} too.
+#'   the block grid is clipped to it, as in \code{\link{make_folds}()}.  It is
+#'   also passed to each backend's \code{cv_*()} function, which reads it as
+#'   \code{\link{cv_spatial}()} does, with supplied \code{folds} too: data
+#'   without a CRS are aligned to it, and lon/lat data are projected to its CRS
+#'   (or to the one \code{\link{ensure_projected}()} chooses for it).
+#'   Projected data keep their CRS, whatever the boundary's, so a
+#'   \code{block_size}, a fixed GWR \code{bandwidth} or a
+#'   \code{gp_resolution} stays in the units of the data.
 #' @param pointize How a feature that is not a point is reduced to one (see
 #'   \code{\link{coerce_to_points}()}); default \code{"auto"}.  It also
 #'   decides where a
@@ -2324,6 +2332,8 @@ compare_models_cv <- function(
   }
   if (length(models) == 0L) stop("compare_models_cv(): no viable models.")
 
+  data_sf <- .int64_row_ids(data_sf)
+  folds   <- .int64_row_ids(folds)
   if (!("..row_id" %in% names(data_sf)))
     data_sf$`..row_id` <- seq_len(nrow(data_sf))
 
@@ -2333,7 +2343,8 @@ compare_models_cv <- function(
   # Every backend's cv_*() prepares the layer for itself and finds the same
   # incomplete rows and the same constant predictors, so the warnings that
   # report them are raised by the first model and not repeated by the others.
-  end_run <- .once_per_run(.prep_warning_classes)
+  # So is the warning about a row a fold names twice in `test`.
+  end_run <- .once_per_run(c(.prep_warning_classes, "spatialkit_fold_test_repeated"))
   on.exit(end_run(), add = TRUE)
 
   # Build the folds ONCE.  Leaving folds = NULL let each backend call
@@ -2373,9 +2384,12 @@ compare_models_cv <- function(
     .check_row_ids(data_sf$`..row_id`, "compare_models_cv")
     boundary <- .cv_boundary_crs(boundary, "compare_models_cv")
     fold_src <- tryCatch(
-      prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize),
+      prep_model_data(data_sf, response_var, predictor_vars,
+                      .cv_prep_boundary(boundary, data_sf), pointize),
       spatialkit_features_degenerate = function(e)
         .pointize_refused(e, "compare_models_cv", pointize))
+    .warn_global_distances(data_sf, fold_src, "compare_models_cv",
+                           .block_distance_what(block_size, auto_range), boundary)
     folds <- tryCatch(
       make_folds(fold_src, k = k, method = "block_kfold",
                  seed = if (is.null(seed)) 123L else seed,
@@ -2511,10 +2525,10 @@ compare_models_cv <- function(
   # (repeated k-fold), and a model that lost it in one of them still has the
   # row's ID.
   repeated <- any(vapply(cv_results, function(r)
-    is.data.frame(r$predictions) && anyDuplicated(r$predictions$`..row_id`) > 0L,
+    is.data.frame(r$predictions) && any(duplicated(r$predictions$`..row_id`)),
     logical(1)))
   pred_key <- function(pr)
-    if (repeated) paste(pr$fold, pr$`..row_id`) else pr$`..row_id`
+    if (repeated) paste(pr$fold, .id_as_character(pr$`..row_id`)) else pr$`..row_id`
   ids <- lapply(cv_results, function(r) {
     pr <- r$predictions
     if (!is.data.frame(pr) || !nrow(pr)) return(NULL)

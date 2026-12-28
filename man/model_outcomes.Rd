@@ -58,7 +58,9 @@ fold label per row.  Default \code{NULL}: \code{k} spatial blocks.}
 
 \item{k, block_size, boundary}{Number of folds, smallest block edge and
 study area, passed to \code{\link{make_folds}()} when \code{folds} is
-\code{NULL}.  The layer is projected to the CRS of \code{boundary}.}
+\code{NULL}.  Lon/lat data, and data without a CRS, take their CRS from
+\code{boundary}; projected data keep theirs, so \code{block_size} and a
+distance in \code{model_args} are in the units of the data.}
 
 \item{seed}{Seed for the folds and every model.  Default 123.}
 

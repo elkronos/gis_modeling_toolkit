@@ -407,14 +407,19 @@
 #'   the standard error of the fitted value.  For the Bayesian predictive
 #'   SD, the one that goes with
 #'   prediction intervals and \code{cv_bayes()}'s calibration, pass
-#'   \code{type = "predict"} as well.
+#'   \code{type = "predict"} as well.  When a backend's draws fail on some
+#'   rows, the surface has predictions only, with a warning of class
+#'   \code{spatialkit_se_failed} that gives the cause.
 #' @param ... Passed to \code{predict()}, e.g. \code{type = "predict"} for a
 #'   \code{bayesian_fit}.  Not \code{draws} or \code{se.fit}, which this
 #'   function sets itself and refuses here.
 #' @return An \code{sf} POINT layer with a \code{.pred} column, and
 #'   \code{.pred_se} when \code{se = TRUE} and the backend gives one.  A
 #'   \code{.pred_se} column that a supplied \code{grid} carries from an
-#'   earlier surface is removed when this call adds none.  For an
+#'   earlier surface is removed when this call adds none, and a
+#'   \code{.pred} column is replaced; when either is a predictor of the
+#'   model, a warning of class \code{spatialkit_predictor_replaced} says so.
+#'   For an
 #'   auto-generated grid the resolution is attached as attribute
 #'   \code{"cell_size"}.  For a user-supplied \code{grid} it is only whatever
 #'   \code{"cell_size"} attribute that object already carried.  That is usually
@@ -506,6 +511,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     if (nrow(grid) == 0L)
       stop("predict_surface(): `grid` has no rows; there is nothing to ",
            "predict onto.", call. = FALSE)
+    grid <- .int64_to_double(grid, object$predictor_vars)
     # The same replay `covariates` gets, and for exactly the same reason: a
     # CRS-less grid whose OWN bounding box does not trip the lon/lat heuristic
     # had the fit's projected CRS stamped onto raw degrees, landing 5,300 km
@@ -599,7 +605,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     else .transform_or_stamp(bnd, target_crs, what = "boundary",
                              caller = "predict_surface", points = train)
     keep <- lengths(sf::st_intersects(grid_xy(), bnd)) > 0L
-    grid <- grid[keep, , drop = FALSE]
+    grid <- .int64_restore(grid[keep, , drop = FALSE], grid, which(keep))
     if (nrow(grid) == 0L)
       stop("predict_surface(): no grid points fall inside `boundary`.",
            call. = FALSE)
@@ -636,6 +642,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     # move, which can bring it back finite, where it was taken as the nearest
     # feature of the grid points around it.  An empty row is never the
     # nearest feature.
+    covariates <- .int64_to_double(covariates, missing_preds)
     covariates <- .replay_crs_assumption(
       .empty_unlocated(.xy_if_mixed_or_m(covariates)), train,
       "predict_surface", "covariates")
@@ -658,6 +665,8 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
   preds_vec <- rep(NA_real_, n)
   se_vec    <- if (isTRUE(se)) rep(NA_real_, n) else NULL
   se_ok     <- isTRUE(se)
+  se_drawn  <- FALSE        # a chunk has given its draws
+  se_failed <- NULL         # the chunk whose draws failed, and why
 
   # With se = TRUE the point predictions can be read off the same draw matrix
   # instead of drawing the posterior a second time per chunk -- but only when
@@ -692,7 +701,7 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
   if (inherits(object, c("gam_fit", "bayesian_fit"))) {
     lv_chk <- .bayes_unseen_levels(object, todo)
     if (any(lv_chk$unseen)) {
-      for (cn in names(lv_chk$bad)) todo[[cn]][lv_chk$bad[[cn]]] <- NA
+      todo <- .blank_unfitted(object, todo, lv_chk$bad)
       .warn_classed(
         "spatialkit_new_levels",
         paste0("predict_surface(): %d of %d location(s) carry a level the ",
@@ -719,8 +728,23 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
         d <- try(stats::predict(object, newdata = blk, draws = TRUE, ...),
                  silent = TRUE)
         if (inherits(d, "try-error") || !is.matrix(d)) {
-          se_ok <- FALSE          # backend has no draw interface; report once
+          se_ok <- FALSE          # reported once, after the loop
+          # Draws that fail are not a backend without draws, and the log line
+          # for the latter hid the error.  Without draws, predict() ignores
+          # `draws` and returns a vector, or refuses the argument whatever its
+          # value, as a forest does: `draws = FALSE` then fails as well.
+          failed <- inherits(d, "try-error")
+          if (se_drawn ||
+              (failed && !inherits(
+                try(suppressWarnings(stats::predict(object, newdata = blk,
+                                                    draws = FALSE, ...)),
+                    silent = TRUE), "try-error")))
+            se_failed <- list(
+              from = s, to = e,
+              why = if (failed) .try_error_message(d)
+                    else "predict(draws = TRUE) did not return a matrix")
         } else {
+          se_drawn <- TRUE
           se_vec[idx] <- apply(d, 2L, stats::sd)
           if (derive_pred) {
             preds_vec[idx] <- colMeans(d)
@@ -747,11 +771,20 @@ predict_surface <- function(object, grid = NULL, cell_size = NULL,
     }
   }, caller = "predict_surface", n_total = n)
 
-  if (isTRUE(se) && !se_ok)
+  if (!is.null(se_failed))
+    .warn_classed("spatialkit_se_failed",
+                  paste0("predict_surface(): the posterior draws failed on rows ",
+                         "%d-%d (%s), so the surface has no .pred_se; returning ",
+                         "predictions only."),
+                  se_failed$from, se_failed$to, se_failed$why,
+                  data = list(rows = c(se_failed$from, se_failed$to)))
+  else if (isTRUE(se) && !se_ok)
     .log_warn(paste0("predict_surface(): `se = TRUE` but this backend gives ",
                      "neither posterior draws nor standard errors; returning ",
                      "predictions only."))
 
+  .warn_predictor_replaced("predict_surface", c(".pred", ".pred_se"), grid,
+                           preds, "a layer that still carries it")
   grid$.pred <- preds_vec
   # A grid that is an earlier surface carries that model's .pred_se.  It was
   # kept whenever this call did not replace it -- beside the new .pred, and

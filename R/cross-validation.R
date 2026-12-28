@@ -36,7 +36,8 @@
   # keep_idx is the data's ..row_id.  A duplicate there means match() will
   # send every fold entry for that ID to its first row: the others are never
   # scored, and can sit in train and test at once.
-  if (anyDuplicated(keep_idx))
+  # any(duplicated()): anyDuplicated() has no bit64 method (.int64_row_ids()).
+  if (any(duplicated(keep_idx)))
     stop(sprintf(paste0("cross-validation: `..row_id` has %d duplicated ",
                         "value(s). Row IDs are what fold splits are made of, so ",
                         "every row needs its own; drop the column to have the ",
@@ -134,7 +135,9 @@
   unknown_ids <- vector("list", length(folds))
   for (j in seq_along(folds)) {
     f <- folds[[j]]
-    ov <- intersect(f$train, f$test)
+    # Not intersect(): it reads integer64 IDs of 2^53 and more, which stay
+    # integer64 (.int64_row_ids()), by their bytes, and took two for one.
+    ov <- unique(f$train[f$train %in% f$test])
     if (length(ov))
       stop(sprintf(paste0("cross-validation: fold %d has %d row ID(s) in BOTH ",
                           "its train and test sets (e.g. %s). A fold that ",
@@ -146,12 +149,12 @@
            call. = FALSE)
     # Matched one by one: c() of a character and a factor vector turns the
     # factor into its integer codes, and every row read as unknown.  As text
-    # an ID is the same whichever type held it ("%.15g": as.character(1e5) is
-    # "1e+05" and as.character(100000L) is not).
+    # an ID is the same whichever type held it, and whole numbers are written
+    # in full (.id_as_character(): as.character(1e5) is "1e+05" and
+    # as.character(100000L) is not).
     not_in_data <- function(ids) {
       out <- ids[is.na(match(ids, keep_idx))]
-      if (is.numeric(out) && !is.object(out)) sprintf("%.15g", as.numeric(out))
-      else as.character(out)
+      .id_as_character(out)
     }
     unknown_ids[[j]] <- c(not_in_data(f$train), not_in_data(f$test))
   }
@@ -171,15 +174,23 @@
       fold_id = fold_ids[j]
     )
   })
+  # A row is held out once in a fold: one named three times in `test` was
+  # predicted and scored three times, and the pooled RMSE and n_pred were
+  # wrong.  A repeat in `train` can be a bootstrap sample, and a row in the
+  # test sets of several folds repeated cross-validation; both are kept.
+  .warn_test_repeated(lapply(remapped, `[[`, "test"), fold_ids, "cross-validation")
+  remapped <- lapply(remapped, function(f) { f$test <- unique(f$test); f })
 
   # The mirror of the check above.  Fold IDs naming no row are reported; rows
   # that no fold names were not -- a folds object built on site[1:45, ] and
   # applied to all 90 rows scored 45 of them and reported attempted =
   # succeeded = 3 with nothing said.  Those rows enter no fit and no score,
   # and a caller who did not intend that needs to hear it as an R condition.
-  covered <- unique(unlist(lapply(remapped, function(f) c(f$train, f$test)),
-                           use.names = FALSE))
-  orphan  <- setdiff(keep_idx, covered)
+  # By position: unlist() and setdiff() drop the class of integer64 IDs.
+  covered <- unlist(lapply(remapped, function(f)
+    c(match(f$train, keep_idx), match(f$test, keep_idx))), use.names = FALSE)
+  orphan  <- keep_idx[setdiff(seq_along(keep_idx), covered)]
+  if (is.factor(orphan)) orphan <- as.character(orphan)
   if (length(orphan))
     .warn_and_log(paste0("cross-validation: %d of %d rows in the data are ",
                          "named by no fold (e.g. row ID %s). They enter no ",
@@ -232,6 +243,30 @@
   attr(out, "orphans") <- orphan
   attr(out, "n_unknown_ids") <- as.integer(unknown_total)
   out
+}
+
+
+#' Warn that folds name a row more than once in their test set
+#'
+#' @param tests The folds' test sets, each a vector of rows.
+#' @param fold_ids The folds' labels.
+#' @param caller Prefix of the message.
+#' @return \code{TRUE}, invisibly, when it warned.
+#' @keywords internal
+#' @noRd
+.warn_test_repeated <- function(tests, fold_ids, caller) {
+  extra <- vapply(tests, function(v) sum(duplicated(v)), integer(1))
+  bad   <- which(extra > 0L)
+  if (!length(bad)) return(invisible(FALSE))
+  .warn_classed(
+    "spatialkit_fold_test_repeated",
+    paste0("%s: %d fold(s) name a row more than once in `test` (e.g. fold %s, ",
+           "row ID %s). Each row is held out once per fold; the %d repeat(s) ",
+           "are left out."),
+    caller, length(bad), format(fold_ids[bad[1L]]),
+    format(tests[[bad[1L]]][which(duplicated(tests[[bad[1L]]]))[1L]]), sum(extra),
+    data = list(folds = fold_ids[bad], n_repeats = sum(extra)))
+  invisible(TRUE)
 }
 
 
@@ -532,6 +567,9 @@
 #'     rounding boundary (by 2.6e-9 degrees).  Locations are now compared
 #'     within \code{1e-6} degrees (about 10 cm) after transformation to
 #'     EPSG:4326, or within a relative \code{1e-9} for CRS-less coordinates.
+#'     The CRS of the input is recorded too: PROJ's routes to EPSG:4326 from
+#'     two datums need not agree, so \code{.check_fold_probe()} compares a
+#'     layer in another CRS from that one as well.
 #'   \item \strong{Tolerant of dropped rows.}  Per-row values, so the
 #'     comparison is made over whichever probe rows survived the complete-case
 #'     filter.
@@ -560,7 +598,8 @@
 #'   \code{.check_fold_probe()} to name; by default it gives \code{NULL}.
 #' @return A list with \code{row_id} (the IDs as supplied), numeric \code{x}
 #'   and \code{y}, \code{lonlat} (whether the coordinates are in EPSG:4326,
-#'   i.e. the input carried a CRS), \code{kind}, and \code{points} (whether
+#'   i.e. the input carried a CRS), \code{crs} (the WKT of that CRS, absent
+#'   when there is none), \code{kind}, and \code{points} (whether
 #'   every geometry of \code{x} is a POINT, so that a refusal can say when
 #'   folds built on a pointized copy meet the polygons they came from), or
 #'   \code{NULL} when no probe can be taken.
@@ -613,8 +652,9 @@
     }
     xy <- suppressWarnings(sf::st_coordinates(g))
     if (is.null(xy) || nrow(xy) != length(take)) return(NULL)
-    list(row_id = ids[take], x = as.numeric(xy[, 1L]), y = as.numeric(xy[, 2L]),
-         lonlat = lonlat, kind = kind, points = all_points)
+    c(list(row_id = ids[take], x = as.numeric(xy[, 1L]), y = as.numeric(xy[, 2L]),
+           lonlat = lonlat, kind = kind, points = all_points),
+      if (lonlat) list(crs = cr$wkt))
   }
 }
 
@@ -731,14 +771,16 @@
   # "1", "10", "11", "12", "2", ..., so with ten or more numeric labels (site
   # IDs for leave-location-out) output fold 2 was the user's label 10, and
   # area_of_applicability(), which numbers the same vector numerically,
-  # disagreed.  Numbers are ordered as numbers -- unique() after
-  # as.character() because two doubles can print alike -- and a factor keeps
-  # the level order its owner gave it.
+  # disagreed.  Numbers are ordered as numbers -- unique() after the
+  # conversion to text because two doubles can print alike -- and a factor
+  # keeps the level order its owner gave it.  Whole numbers are written in
+  # full (.id_as_character()): as.character() gives neighbouring 16-digit
+  # site IDs one text, which put several sites in one fold.
   lv <- if (is.factor(folds)) levels(droplevels(folds))
         else if (is.numeric(folds) || is.logical(folds))
-          unique(as.character(sort(unique(folds))))
+          unique(.id_as_character(sort(unique(folds))))
         else sort(unique(as.character(folds)), method = "radix")
-  f <- factor(as.character(folds), levels = lv)
+  f <- factor(.id_as_character(folds), levels = lv)
   f <- droplevels(f)
   if (anyNA(f))
     stop(caller, "(): `folds` contains missing labels.", call. = FALSE)
@@ -748,7 +790,8 @@
   ids <- data_sf[["..row_id"]]
   lapply(levels(f), function(lv) {
     te <- ids[f == lv]
-    list(train = setdiff(ids, te), test = te)
+    # Not setdiff(), which lost integer64 IDs (.remap_folds()).
+    list(train = ids[!(ids %in% te)], test = te)
   })
 }
 
@@ -763,10 +806,17 @@
 #' space cannot be compared (one side carried a CRS and the other did not).
 #' When no location can be taken for the rows of the data (an error on its
 #' geometry), the check is skipped with a log line that gives the cause, as
-#' it is when the coordinate spaces differ; it is not read as a pass in
+#' it is when the coordinate spaces differ, or when the data holds only rows
+#' of the folds that the probe did not sample; it is not read as a pass in
 #' silence.
 #' When the probe was taken on POINT geometry and the data is not, or the
 #' reverse, a mismatch is refused as that, not as folds from different data.
+#' A row that differs in EPSG:4326 is compared again after the data is moved
+#' to the CRS the probe was taken in (\code{probe$crs}, or for folds saved
+#' without it the CRS they were built in), and, for points, after the probe
+#' is moved from there to the CRS of the data.  It counts as different only
+#' when it differs every time: a reprojected copy of the layer agrees with
+#' it one way or the other, also on another datum.
 #'
 #' @param folds A \code{make_folds()} return value, or \code{NULL}.
 #' @param data_sf The sf being cross-validated, as the caller supplied it,
@@ -813,6 +863,17 @@
   m  <- match(probe$row_id, now$row_id)
   ok <- !is.na(m)
   if (!any(ok)) {
+    # The probe is a sample: a few rows of the layer the folds were built on
+    # (the rows of a fit whose outcome is mostly missing) can miss it, though
+    # the folds hold every one of them.
+    sp <- if (is.list(folds$folds)) folds$folds else folds
+    if (all(now$row_id %in% unlist(lapply(sp, function(s) c(s$train, s$test))))) {
+      .log_info(paste0("%s(): the rows of this data are in the supplied `folds`, ",
+                       "but none is among the rows whose location was recorded ",
+                       "with them, so the locations cannot be compared; skipping ",
+                       "the provenance check."), caller)
+      return(invisible(NULL))
+    }
     stop(sprintf(paste0("%s(): none of the row IDs in `folds` are present in ",
                         "the data. The folds were built from a different ",
                         "dataset; rebuild them with make_folds() on this one."),
@@ -826,8 +887,13 @@
   # moved by 500 units.
   tol <- if (isTRUE(probe$lonlat)) 1e-6
          else .same_values_tol(now$x, now$y, rel = 1e-9)
-  dx  <- abs(probe$x[ok] - now$x[m[ok]])
-  dy  <- abs(probe$y[ok] - now$y[m[ok]])
+  differs <- function(a, b) {
+    dx <- abs(a$x - b$x)
+    dy <- abs(a$y - b$y)
+    # Longitudes 180 and -180 are one meridian.
+    if (isTRUE(probe$lonlat)) dx <- pmin(dx %% 360, 360 - dx %% 360)
+    ifelse(is.finite(dx) & is.finite(dy), !(dx <= tol & dy <= tol), NA)
+  }
   # An empty or non-finite geometry gives NaN on both sides, and NaN <= tol is
   # NA -- so `bad` was NA and `if (bad > 0L)` died with R's internal "missing
   # value where TRUE/FALSE needed", turning make_folds() on a layer with one
@@ -835,9 +901,36 @@
   # on every subsequent cv_*() call.  Such a row cannot be compared, so it is
   # not evidence of a different dataset: exclude it, exactly as a row whose ID
   # is absent is excluded.
-  cmp <- is.finite(dx) & is.finite(dy)
-  bad <- sum(cmp & !(dx <= tol & dy <= tol))
-  ok[ok] <- cmp
+  at  <- function(p, i) list(x = p$x[i], y = p$y[i])
+  off <- differs(at(probe, ok), at(now, m[ok]))
+  # PROJ's routes to EPSG:4326 from two datums need not agree: from GDA94 it
+  # is a null shift and from GDA2020 a real one, so a layer in EPSG:28355
+  # and the same layer moved to EPSG:7855 lay 1.3e-5 degrees apart there and
+  # the folds were refused as built from different data.  The rows that
+  # differ are compared again with the data moved to the CRS the probe was
+  # taken in, and those that still differ with the probe moved to the data's:
+  # PROJ picks the shift by place, so one way there and back can miss by
+  # 0.3 m (EPSG:3577 to EPSG:20255) where the other does not.
+  if (isTRUE(probe$lonlat) && any(off, na.rm = TRUE)) {
+    home <- tryCatch(sf::st_crs(probe$crs %||% folds$params$crs),
+                     error = function(e) sf::NA_crs_)
+    seen_from <- function(g, crs) tryCatch({
+      g <- suppressWarnings(sf::st_transform(.xy_if_mixed_or_m(g), crs))
+      .fold_row_probe(sf::st_sf(..row_id = seq_along(g), geometry = g),
+                      max_probe = length(g), legacy = is.null(probe$kind))
+    }, error = function(e) NULL)
+    i <- which(ok)[which(off)]
+    back <- seen_from(sf::st_geometry(data_sf)[m[i]], home)
+    if (!is.null(back)) off[which(off)] <- !(differs(at(probe, i), back) %in% FALSE)
+    i <- which(ok)[which(off)]
+    if (length(i) && isTRUE(probe$points) && !is.na(home)) {
+      g <- sf::st_as_sf(data.frame(at(probe, i)), coords = c("x", "y"), crs = 4326)
+      there <- seen_from(sf::st_transform(sf::st_geometry(g), home), sf::st_crs(data_sf))
+      if (!is.null(there)) off[which(off)] <- !(differs(there, at(now, m[i])) %in% FALSE)
+    }
+  }
+  bad <- sum(off, na.rm = TRUE)
+  ok[ok] <- !is.na(off)
   # Folds built on coerce_to_points() of this very layer (or on the polygons,
   # handed a pointized copy) name the same rows, but each polygon's probe
   # point is its centroid while the pointized copy's is whatever point
@@ -874,7 +967,7 @@
 #' Give a cv_*() boundary that has no CRS one, once, naming the caller
 #'
 #' A \code{cv_*()} call hands \code{boundary} to \code{prep_model_data()},
-#' which takes the data's CRS from it, and to \code{make_folds()}, which clips
+#' which can take the data's CRS from it, and to \code{make_folds()}, which clips
 #' the blocks to it.  Each interpreted a CRS-less boundary on its own: a
 #' lon/lat one raised two R warnings, one from each, naming
 #' \code{ensure_projected()} rather than the caller or the argument.  Called
@@ -914,6 +1007,33 @@
   crs <- .crs_or_null(to)
   if (is.null(crs)) return(boundary)
   .transform_or_stamp(boundary, crs, what = "boundary", caller = caller)
+}
+
+
+#' The boundary a cv_*() hands to prep_model_data(): none for projected data
+#'
+#' \code{prep_model_data(boundary = )} moves the data to the boundary's CRS,
+#' as it documents.  In a \code{cv_*()} that read a \code{block_size}, a fixed
+#' GWR bandwidth or a GP distance given in the data's units in other units: with
+#' data in feet and a boundary in longitude and latitude, 3000 ft became
+#' 3000 m, without a word.  A projected layer therefore keeps its CRS, as it
+#' does in \code{make_folds()}, which brings the boundary to it.  Data without
+#' a CRS, or in longitude and latitude, are still aligned to the boundary.
+#' \code{compare_models_cv()} and \code{model_outcomes()} prepare the layer
+#' they build their folds on the same way.
+#'
+#' @param boundary The caller's \code{boundary} (after
+#'   \code{.cv_boundary_crs()}), or \code{NULL}.
+#' @param data_sf The layer as the caller received it.
+#' @return \code{boundary}, or \code{NULL} where the data keep their CRS.
+#'   Anything but an sf or sfc object is returned as it is, for
+#'   \code{prep_model_data()} to refuse.
+#' @keywords internal
+#' @noRd
+.cv_prep_boundary <- function(boundary, data_sf) {
+  if (!(inherits(boundary, "sf") || inherits(boundary, "sfc")) ||
+      is.null(.crs_or_null(data_sf)) || .is_longlat(data_sf)) return(boundary)
+  NULL
 }
 
 
@@ -1242,6 +1362,46 @@
     k <- match("y_train_mean", names(pr))
     cbind(pr[, seq_len(k), drop = FALSE], extra,
           pr[, setdiff(seq_along(pr), seq_len(k)), drop = FALSE])
+  })
+}
+
+
+#' Give a column that a \code{fold_info_fn} returned one type over the folds
+#'
+#' A callback can return \code{"none"} on one fold and \code{0.5} on the
+#' next.  \code{dplyr::bind_rows()} refuses to stack them, which lost the
+#' whole cross-validation after every fold had been fitted, with an error
+#' that named neither the callback nor the argument.  Such a column is made
+#' character in every fold, with a warning.
+#'
+#' @param rows The folds' data frames, to be bound by the caller.
+#' @param what What the column is, for the message.
+#' @return \code{rows}, each with the clashing columns as character.
+#' @keywords internal
+#' @noRd
+.cv_one_type_per_column <- function(rows, what) {
+  binds <- function(x)
+    !inherits(try(dplyr::bind_rows(x), silent = TRUE), "try-error")
+  if (length(rows) < 2L || binds(rows)) return(rows)
+  cols  <- unique(unlist(lapply(rows, names), use.names = FALSE))
+  clash <- cols[!vapply(cols, function(cn) binds(lapply(rows, function(r)
+    r[intersect(cn, names(r))])), logical(1))]
+  if (!length(clash)) return(rows)
+  as_text <- function(v) {
+    # A matrix or data frame column: one string per row.
+    if (length(dim(v)) == 2L) return(do.call(paste, unname(as.list(as.data.frame(v)))))
+    as.character(v)
+  }
+  .warn_classed(
+    "spatialkit_fold_info_types",
+    paste0("cross-validation: `fold_info_fn` returned a different type of %s ",
+           "%s from fold to fold, so it is returned as character. Return one ",
+           "type on every fold (NA where there is no value)."),
+    what, paste(sQuote(clash, FALSE), collapse = ", "),
+    data = list(columns = clash))
+  lapply(rows, function(r) {
+    for (cn in intersect(clash, names(r))) r[[cn]] <- as_text(r[[cn]])
+    r
   })
 }
 
@@ -1598,6 +1758,10 @@
 
   pred_rows  <- .cv_centred_columns(lapply(results, `[[`, "pred_row"))
   fold_stats <- lapply(results, `[[`, "fold_stat")
+  if (!is.null(fold_info_fn)) {
+    pred_rows  <- .cv_one_type_per_column(pred_rows, "`..per_row` column")
+    fold_stats <- .cv_one_type_per_column(fold_stats, "value")
+  }
 
   list(pred_rows = pred_rows, fold_stats = fold_stats,
        fit_errors = as.character(fit_errors), fold_status = fold_status)
@@ -1964,13 +2128,15 @@
 #'
 #' Uses \code{sf::st_nearest_feature()} so the search is indexed and avoids a
 #' dense cross-distance matrix, which would be prohibitive at the sizes NNDM is
-#' guarded to.
+#' guarded to.  Points in longitude and latitude are measured on the sphere,
+#' in metres (\code{.sphere_xyz()}).
 #'
 #' @param query,data sf layers in a common CRS.
 #' @return Numeric vector, one distance per row of \code{query}.
 #' @keywords internal
 #' @noRd
 .nn_dist_to <- function(query, data) {
+  if (.is_longlat(data)) return(.nn_xy(.measure_xy(query), .measure_xy(data))$dist)
   idx <- sf::st_nearest_feature(query, data)
   as.numeric(sf::st_distance(sf::st_geometry(query),
                              sf::st_geometry(data)[idx],
@@ -3775,6 +3941,7 @@ estimate_sac_range <- function(points_sf, response_var,
   }
   if (!inherits(points_sf, "sf"))
     stop("estimate_sac_range(): `points_sf` must be an sf object.", call. = FALSE)
+  points_sf <- .int64_to_double(points_sf, c(response_var, predictor_vars))
   # MULTIPOINT must be coerced too, not merely admitted: st_coordinates()
   # returns one row per VERTEX, so any multi-vertex feature makes xy[i, ] a
   # different feature than row i, and every fold below misaligns silently.
@@ -3954,6 +4121,13 @@ estimate_sac_range <- function(points_sf, response_var,
   points_sf <- points_sf[ord, , drop = FALSE]
 
   pts <- ensure_projected(points_sf)
+  # A layer that covers the globe stays in EPSG:3857 here, with a warning.
+  # gstat measures lon/lat lags along great circles but takes the direction
+  # of a pair from the raw differences in degrees: at latitude 60 a pair at
+  # azimuth 45 is filed at 63, and one across longitude 180 at that of the
+  # way round.  The REML trend, the lag bounds and the neighbour graphs read
+  # planar coordinates too, so the lags alone cannot be moved to the sphere.
+  .warn_global_distances(points_sf, pts, "estimate_sac_range", "The range rests")
   # A row with a location as given can lose it in the projection (a latitude
   # beyond 90 comes back NaN); it is dropped as the rows above are.  The
   # floor on locations below then counts the rows kept.
@@ -4039,9 +4213,30 @@ estimate_sac_range <- function(points_sf, response_var,
   c_design <- NULL
   if (has_pred) {
     df <- pts_df
+    # A response with a unit is read as its numbers, as in `y_raw`: taken
+    # less a plain centre below, or read by gls(), a units value stops.
+    if (inherits(df[[response_var]], "units")) df[[response_var]] <- y_raw
+    # In a formula `.` is every other column of the data, quoted or not, so a
+    # column of that name goes by another one here: a predictor "." was
+    # detrended on every column of the layer.  A column named `.sac_x` or
+    # `.sac_y` goes by another one too, as the coordinates take those names
+    # for gls() below.  No column of the layer starts as the new names do (a
+    # column may have NA for its name).
+    own <- c(".", ".sac_x", ".sac_y")
+    stem <- ".sac_dot"
+    while (any(startsWith(names(df), stem), na.rm = TRUE)) stem <- paste0(stem, "_")
+    aliased <- function(v) ifelse(v %in% own, paste0(stem, match(v, own)), v)
+    v_resp <- aliased(response_var); v_pred <- aliased(predictor_vars)
+    names(df) <- aliased(names(df))
+    # An error that quotes one of the names `used` is told in the caller's.
+    in_own_names <- function(txt, used) {
+      at <- which(vapply(sprintf("'%s'", used), grepl, NA, x = txt, fixed = TRUE))[1L]
+      if (is.na(at)) txt else
+        sub(used[at], c(response_var, predictor_vars)[at], txt, fixed = TRUE)
+    }
     # Quoted, so that a column is a name and not an expression: "B5-B4"
     # detrended on B5 less B4 without a word, and "band 4" stopped the parser.
-    fml <- stats::reformulate(sprintf("`%s`", predictor_vars), as.name(response_var))
+    fml <- stats::reformulate(sprintf("`%s`", v_pred), as.name(v_resp))
     # The OLS fit, with a predictor at an offset (1e8 plus a spread of 1, a
     # timestamp in seconds), which lm() drops as collinear with the
     # intercept or fits on the rounding of the offset, taken about its
@@ -4049,10 +4244,10 @@ estimate_sac_range <- function(points_sf, response_var,
     # a predictor, and its design is the one the tests below read; the
     # centres go with it, for the test of a constant (.rounding_design()).
     ols <- function(d) {
-      P <- .centre_columns(d[predictor_vars])
+      P <- .centre_columns(d[v_pred])
       cen <- attr(P, "centres")
       attr(P, "centres") <- NULL
-      d[predictor_vars] <- P
+      d[v_pred] <- P
       f <- try(stats::lm(fml, data = d), silent = TRUE)
       if (!is.null(cen) && !inherits(f, "try-error")) attr(f, "centres") <- cen
       f
@@ -4075,32 +4270,32 @@ estimate_sac_range <- function(points_sf, response_var,
           y_centre <- .residual_centre(y0, bounded = FALSE)
       }
     }
-    if (y_centre != 0) df[[response_var]] <- df[[response_var]] - y_centre
+    if (y_centre != 0) df[[v_resp]] <- df[[v_resp]] - y_centre
     # REML: trend and covariance fitted together, so the trend is a GLS fit
     # under the fitted correlation and the range is the REML estimate, not a
     # variogram of residuals.  On failure the OLS path below runs instead.
     if (identical(detrend, "reml")) {
       df$.sac_x <- xy[, 1L]; df$.sac_y <- xy[, 2L]
-      mf <- df[, c(response_var, predictor_vars, ".sac_x", ".sac_y"), drop = FALSE]
+      mf <- df[, c(v_resp, v_pred, ".sac_x", ".sac_y"), drop = FALSE]
       # A predictor at an offset (1e8 plus a spread of 1), on which gls()
       # fails, is taken about its centre (.centre_columns()), as in the OLS
       # fit.  The fit does not change under a shift of a predictor; the
       # design the tests below read is this one, and the centres go with it
       # for the test of a constant (.rounding_design()).
-      P <- .centre_columns(mf[predictor_vars])
+      P <- .centre_columns(mf[v_pred])
       reml_centres <- attr(P, "centres")
       attr(P, "centres") <- NULL
-      mf[predictor_vars] <- P
+      mf[v_pred] <- P
       # The response at an offset too (1e8 plus a spread of 2), on which
       # gls() fails as well, by the same bound.  The fit of a model with an
       # intercept does not change under a shift of the response but for its
       # intercept, to which the centre is added back below.  `y_centre`
       # (above) takes a response off only where its raw values lose their
       # spread, which lm() needs and gls() needs well before.
-      R <- .centre_columns(mf[response_var])
+      R <- .centre_columns(mf[v_resp])
       reml_y_centre <- if (is.null(attr(R, "centres"))) 0 else attr(R, "centres")[1L]
       attr(R, "centres") <- NULL
-      mf[response_var] <- R
+      mf[v_resp] <- R
       # In the caller's unit, with no floor: a floor of 1 in that unit set
       # the starting ranges of a layer under 1 km across in km, and not in
       # metres.  At least 30 locations reach here, so it is positive.
@@ -4109,11 +4304,12 @@ estimate_sac_range <- function(points_sf, response_var,
       # gls() gives it no coefficient.
       mf <- droplevels(mf)
       # gls() parses the variables' names, and stops on one that is not
-      # syntactic ("resp 1"), so it is given plain names in that case.  The
-      # columns of its design come in the same order.
+      # syntactic ("resp 1") or is `pi`, which nlme takes for the constant
+      # and leaves out of the data, so it is given plain names in that case.
+      # The columns of its design come in the same order.
       mf_fit <- mf; fml_fit <- fml
-      vn <- c(response_var, predictor_vars)
-      if (any(vn != make.names(vn))) {
+      vn <- c(v_resp, v_pred)
+      if (any(vn != make.names(vn) | vn == "pi")) {
         plain <- sprintf(".sac_v%d", seq_along(vn))
         names(mf_fit)[seq_along(vn)] <- plain
         fml_fit <- stats::reformulate(plain[-1L], as.name(plain[1L]))
@@ -4138,7 +4334,8 @@ estimate_sac_range <- function(points_sf, response_var,
         why <- if (!.has_backend("nlme"))
           "was not fitted (package 'nlme' is not installed)"
         else if (!is.null(reml_unfitted))
-          sprintf("could not be fitted (%s)", reml_unfitted)
+          sprintf("could not be fitted (%s)",
+                  in_own_names(reml_unfitted, names(mf_fit)[seq_along(vn)]))
         else if (n_loc < 30L)
           sprintf(paste0("was not fitted: the %d row%s lie at %d location%s, fewer than ",
                          "the 30 it needs"),
@@ -4164,7 +4361,7 @@ estimate_sac_range <- function(points_sf, response_var,
           .warn_and_log("estimate_sac_range(): the REML trend coefficients do not match the design; falling back to OLS detrending.")
           reml_fit <- NULL
         } else {
-          y <- as.numeric(mf[[response_var]] - X %*% b)
+          y <- as.numeric(mf[[v_resp]] - X %*% b)
           X_design <- X
           b_design <- b
           # The intercept of the response as the tests below read it, less
@@ -4195,7 +4392,7 @@ estimate_sac_range <- function(points_sf, response_var,
                                      "failed (%s); the variogram is fitted to the RAW ",
                                      "response instead, which includes the trend."),
                               paste(predictor_vars, collapse = " + "),
-                              .try_error_message(lm_fit))
+                              in_own_names(.try_error_message(lm_fit), c(v_resp, v_pred)))
     } else {
       resid <- stats::residuals(lm_fit)
       if (length(resid) != n) {
@@ -5217,8 +5414,10 @@ print.sac_range <- function(x, ...) {
 #' INFO level.  Otherwise runs \code{estimate_sac_range()} with
 #' its console echo silenced and any R warning it raises muffled, because the
 #' caller did not ask for a range and an unidentified one only means the
-#' diagnostic cannot be given.  A failure of any other kind also yields
-#' \code{NA}.
+#' diagnostic cannot be given.  When \code{estimate_sac_range()} stops
+#' instead, the result is \code{NA} too, with an R warning that gives its
+#' reason: the check then did not run, and the folds would read as having
+#' passed it.
 #'
 #' @return A single number (possibly \code{NA}), stripped of the
 #'   \code{sac_range} class so that nothing downstream mistakes it for a
@@ -5248,7 +5447,13 @@ print.sac_range <- function(x, ...) {
                            range_frac = range_frac, seed = seed),
         warning = function(w) invokeRestart("muffleWarning")),
       threshold = logger::FATAL, namespace = "spatialkit", index = 2),
-    error = function(e) NA_real_, finally = done())
+    error = function(e) e, finally = done())
+  if (inherits(r, "error")) {
+    .warn_and_log(paste0("make_folds(block_kfold): the blocks were not checked ",
+                         "against the autocorrelation range, because it could not ",
+                         "be estimated: %s"), conditionMessage(r))
+    return(NA_real_)
+  }
   r <- suppressWarnings(as.numeric(r))
   if (length(r) != 1L || !is.finite(r) || r <= 0) NA_real_ else r
 }
@@ -5571,6 +5776,35 @@ print.sac_range <- function(x, ...) {
 #' `"leave_location_out"` gives each fold the same number of locations (to
 #' within one), so folds differ by as much as the locations' sizes do.
 #'
+#' @section Layers that cover the globe:
+#' A lon/lat layer that no local projection fits (samples around the globe) is
+#' projected to EPSG:3857, Web Mercator, by [ensure_projected()].  Lengths
+#' there are not true metres: they are 1/cos(latitude) times too long, 2 times
+#' at 60 degrees, and longitude 180 cuts them, so two points on either side of
+#' it read almost the Earth's circumference apart.
+#'
+#' `"buffered_loo"`, `"nndm"` and `"knndm"` do not use that projection for
+#' such a layer.  They measure great-circle distances in metres, also across
+#' longitude 180 and over the poles, on the sphere [sf::st_distance()] uses for
+#' lon/lat layers (within about 0.6% of the distance on the ellipsoid).
+#' `buffer`, `phi` and every distance in `params` are then great-circle metres,
+#' and `params$crs` is `"EPSG:4326"`.  [fold_separation()] measures the same
+#' distances on such a layer.
+#'
+#' Blocks are cells of a flat grid and stay in Web Mercator, so with
+#' `block_size` or `auto_range` the folds raise a warning of class
+#' `spatialkit_global_distances`.  So does [estimate_sac_range()], whose range
+#' is then a length in Web Mercator, mostly longer than the true one, and not a
+#' `buffer` in great-circle metres: given as `buffer` or `phi` it is used as it
+#' stands, with a warning of the same class.  Split the layer into regions, or
+#' project it first to a CRS whose distances suit it.
+#'
+#' A layer that only straddles longitude 180, or circles a pole, gets a
+#' projection centred on it and raises no warning.  Its distances are near true
+#' close to the centre and less so away from it: in the projection centred on a
+#' pole they read at the equator up to 29% too short or 41% too long, depending
+#' on the direction, so a `buffer` on a hemisphere-wide layer is approximate.
+#'
 #' @section Numerical tolerances:
 #' A point on the edge two grid cells share goes to the lower one, the cell
 #' with the lower index in the full grid (`params$blocks$source_row`; the grid
@@ -5718,7 +5952,9 @@ print.sac_range <- function(x, ...) {
 #'   within which the held-out point's neighbours are excluded from its
 #'   training set.  Like `block_size` it is in the units of the CRS the folds
 #'   are built in (`params$crs`), which for lon/lat input is the metre CRS
-#'   [ensure_projected()] chooses: 0.1 means 0.1 m, not 0.1 degrees.  A
+#'   [ensure_projected()] chooses: 0.1 means 0.1 m, not 0.1 degrees.  On a
+#'   layer that covers the globe it is in great-circle metres (see "Layers
+#'   that cover the globe").  A
 #'   neighbour at the buffer distance is excluded.  A buffer that excludes no
 #'   neighbour from any fold makes the scheme plain leave-one-out, with a
 #'   warning.
@@ -5823,7 +6059,9 @@ print.sac_range <- function(x, ...) {
 #'   where there is one, otherwise the CRS's input definition).  Every length
 #'   in `params` (`block_size`, `sac_range`, `buffer`, `median_buffer`) is in
 #'   that CRS's units, which for lon/lat input is a CRS
-#'   [ensure_projected()] chose, not one you passed.
+#'   [ensure_projected()] chose, not one you passed.  Where `crs` is
+#'   `"EPSG:4326"` they are great-circle metres (see "Layers that cover the
+#'   globe").
 #'
 #'   For `"block_kfold"` the block design comes with the folds:
 #'   \itemize{
@@ -5965,6 +6203,8 @@ make_folds <- function(points_sf, k,
   on.exit(cleanup(), add = TRUE)
 
   if (!inherits(points_sf, "sf")) stop("make_folds(): `points_sf` must be an sf object.")
+  points_sf <- .int64_ids(
+    .int64_to_double(points_sf, c(response_var, predictor_vars)), group_var)
   # Guard zero rows here rather than letting each method fail in its own way:
   # block_kfold reaches sf::st_bbox(), which returns all-NA for an empty layer
   # and makes st_as_sfc() abort with an opaque "!anyNA(x) is not TRUE".
@@ -6162,6 +6402,17 @@ make_folds <- function(points_sf, k,
   # ones the folds name.
   .projected_located <- function(label) {
     pts <- ensure_projected(points_sf)
+    global <- .in_global_crs(points_sf, pts)
+    if (method == "block_kfold")
+      .warn_global_distances(points_sf, pts, "make_folds",
+        if (is.null(blocks)) .block_distance_what(block_size, auto_range))
+    # The other methods read distances and lay no grid, so on a layer no
+    # local projection fits they are measured on the sphere (.sphere_xyz()).
+    else if (global) {
+      pts <- .lonlat_of_global(points_sf, pts)
+      .log_info(paste0("make_folds(%s): no local projection fits this layer, so ",
+                       "distances are measured along great circles, in metres."), label)
+    }
     off <- !.located_rows(pts)
     if (any(off)) {
       .log_warn("make_folds(%s): dropping %d point(s) without a location once projected (%s).",
@@ -6172,6 +6423,12 @@ make_folds <- function(points_sf, k,
                             "projected; there is nothing to split into folds."), label),
              call. = FALSE)
     }
+    # The length each method reads, set against the CRS it was measured in.
+    # Supplied blocks leave `block_size` unread.
+    len <- switch(method, block_kfold = "block_size", buffered_loo = "buffer",
+                  nndm = "phi")
+    if (!is.null(len) && is.null(blocks))
+      .warn_range_other_crs(get(len), len, pts, label, global)
     pts
   }
 
@@ -7061,9 +7318,10 @@ make_folds <- function(points_sf, k,
     # another, or with the origin moved, and those neighbours were kept.  A
     # squared distance within .TIE_TOL of the buffer's square counts as at
     # the buffer.
-    nb <- sf::st_is_within_distance(sf::st_geometry(pts)[scored],
-                                     sf::st_geometry(pts),
-                                     dist = buffer * sqrt(1 + .TIE_TOL))
+    reach <- buffer * sqrt(1 + .TIE_TOL)
+    nb <- if (.is_longlat(pts)) .sphere_within(.measure_xy(pts), scored, reach)
+          else sf::st_is_within_distance(sf::st_geometry(pts)[scored],
+                                         sf::st_geometry(pts), dist = reach)
     splits <- vector("list", n_s)
     row_ids <- pts$..row_id
     for (i in seq_len(n_s)) {
@@ -7097,12 +7355,13 @@ make_folds <- function(points_sf, k,
       crs_lbl <- .fold_crs_label(pts)
       .warn_and_log(paste0("make_folds(buffered_loo): a buffer of %s excludes ",
                            "no neighbour from any fold, so this is plain ",
-                           "leave-one-out. `buffer` is in the units of %s (the ",
-                           "CRS the folds are built in; metres for lon/lat ",
-                           "input), and every point is further than that from ",
-                           "its nearest neighbour."),
+                           "leave-one-out. `buffer` is in %s, and every point ",
+                           "is further than that from its nearest neighbour."),
                     format(buffer),
-                    if (is.na(crs_lbl)) "the data's CRS" else crs_lbl)
+                    if (.is_longlat(pts)) "great-circle metres on this layer" else
+                      sprintf(paste0("the units of %s (the CRS the folds are ",
+                                     "built in; metres for lon/lat input)"),
+                              if (is.na(crs_lbl)) "the data's CRS" else crs_lbl))
     }
 
     # A row that is not held out has no fold: NA in `assignment`.
@@ -7121,7 +7380,9 @@ make_folds <- function(points_sf, k,
            "`points_sf` identifying the location each observation belongs to.",
            call. = FALSE)
 
-    grp <- as.character(sf::st_drop_geometry(points_sf)[[group_var]])
+    # Whole numbers in full: as.character() gives neighbouring 16-digit IDs
+    # one text, and their locations were held out as one.
+    grp <- .id_as_character(sf::st_drop_geometry(points_sf)[[group_var]])
     # An empty string is refused on the same terms as NA: it is not a
     # location.  It also used to be worse than NA -- names<- and [ by name
     # treat "" as "no name", so grp_fold[""] returned NA and every row with a
@@ -7219,7 +7480,7 @@ make_folds <- function(points_sf, k,
     # that has passed the test can never fail it again, and the sweep never
     # has to look back.  The greedy choice ("smallest violator first") is
     # exactly the paper's.
-    xy      <- sf::st_coordinates(pts)[, 1:2, drop = FALSE]
+    xy      <- .measure_xy(pts)
     row_ids <- pts$..row_id
     rmin    <- min_train * n
     # A point may lose at most n - 1 - rmin neighbours, so only that many
@@ -7241,7 +7502,7 @@ make_folds <- function(points_sf, k,
     # rows of one layer gave 6-18 different folds out of 300 and moved 72 of
     # 100 points on a 10 x 10 grid.  The exact coordinate order this key
     # replaces moved with the unit and the origin.
-    tie_key <- .nndm_tie_key(xy)
+    tie_key <- .nndm_tie_key(sf::st_coordinates(pts)[, 1:2, drop = FALSE])
     # Each point's neighbours, nearest first, by the package's tie rule:
     # squared distances within .TIE_TOL of each other are a tie, taken in
     # the order of tie_key.  get.knn() left the order of equidistant
@@ -7538,7 +7799,7 @@ make_folds <- function(points_sf, k,
         .k_fewer_folds_hint(n, "for fewer, larger folds", k_min = k_min,
                             min_train = min_train))
 
-    xy      <- sf::st_coordinates(pts)[, 1:2, drop = FALSE]
+    xy      <- .measure_xy(pts)
     row_ids <- pts$..row_id
     res <- .knndm_folds(xy, g_target, k, min_train = min_train,
                         balance_tol = balance_tol)
@@ -7865,7 +8126,7 @@ make_folds <- function(points_sf, k,
                      "using representative points so the target distances ",
                      "are point-to-point."), label)
     prediction_points <- .xy_if_mixed(.pointize_auto(prediction_points, "make_folds",
-                                                     "`prediction_points`"))
+                                                     "`prediction_points`", beside = pts))
   }
   if (is.na(sf::st_crs(pts)) && !is.na(sf::st_crs(prediction_points))) {
     pts <- .transform_or_stamp(pts, sf::st_crs(prediction_points),
@@ -7873,9 +8134,7 @@ make_folds <- function(points_sf, k,
   }
   # Aligned as `boundary` is: a CRS-less layer gets the warning, naming it.
   pred <- if (is.null(.crs_or_null(pts))) ensure_projected(prediction_points)
-          else .transform_or_stamp(prediction_points, sf::st_crs(pts),
-                                   what = "prediction_points",
-                                   caller = "make_folds")
+          else .to_measured_crs(prediction_points, pts, "make_folds")
   pred <- sf::st_zm(pred, drop = TRUE, what = "ZM")
   pred <- pred[.located_rows(pred), , drop = FALSE]
 
@@ -8062,7 +8321,7 @@ make_folds <- function(points_sf, k,
 #' three or more squared distances in a row, each within \code{.TIE_TOL}
 #' of the one before but not of the first, are one tie here and not there.
 #'
-#' @param xy Two-column matrix of finite coordinates.
+#' @param xy Matrix of finite coordinates (\code{.measure_xy()}).
 #' @param k Number of neighbours, below \code{nrow(xy)}.
 #' @param key Integer rank of every point (\code{.nndm_tie_key()}).
 #' @param use_fnn Whether to use \pkg{FNN}.
@@ -8073,6 +8332,7 @@ make_folds <- function(points_sf, k,
 .nndm_neighbours <- function(xy, k, key,
                              use_fnn = requireNamespace("FNN", quietly = TRUE)) {
   n <- nrow(xy); x <- xy[, 1L]; y <- xy[, 2L]
+  z <- if (ncol(xy) == 3L) xy[, 3L]
   idx <- matrix(0L, n, k); d2k <- matrix(0, n, k)
   todo <- seq_len(n)
   q <- if (isTRUE(use_fnn)) min(n - 1L, k + 8L) else n - 1L
@@ -8098,7 +8358,9 @@ make_folds <- function(points_sf, k,
         if (length(none)) { self[none, ] <- FALSE; self[none, q + 1L] <- TRUE }
         cand <- matrix(t(nn)[!t(self)], nr, q, byrow = TRUE)
       }
-      d2 <- matrix((x[cand] - x[r])^2 + (y[cand] - y[r])^2, nr, width)
+      d2 <- (x[cand] - x[r])^2 + (y[cand] - y[r])^2
+      if (!is.null(z)) d2 <- d2 + (z[cand] - z[r])^2
+      d2 <- matrix(d2, nr, width)
       if (full) d2[cbind(seq_len(nr), r)] <- Inf
       s <- .nndm_sort_rows(d2, cand, key)
       done <- rep.int(TRUE, nr)
@@ -8120,7 +8382,7 @@ make_folds <- function(points_sf, k,
     todo <- left
     q <- min(n - 1L, k + 2L * (q - k))
   }
-  list(idx = idx, d = sqrt(d2k))
+  list(idx = idx, d = .measured_len(sqrt(d2k), xy))
 }
 
 
@@ -8192,23 +8454,136 @@ make_folds <- function(points_sf, k,
 }
 
 
-#' Nearest row of \code{data} to each row of \code{query}, in the plane
+#' The coordinates distances between points are measured on
+#'
+#' Two planar columns for a layer in a projected CRS or without one.  For a
+#' layer in longitude and latitude, three: the points on the sphere, in
+#' metres from its centre (\code{.sphere_xyz()}).  \code{ensure_projected()}
+#' leaves no layer in degrees, so the folds meet one only where they are
+#' measured on the sphere because no local projection fits
+#' (\code{.lonlat_of_global()}).  The straight line through the Earth
+#' between two such points grows with the great-circle distance, so a
+#' nearest-neighbour search on the three columns finds the nearest along the
+#' surface, across longitude 180 and over the poles too, and
+#' \code{.measured_len()} turns its lengths into great-circle ones.
+#'
+#' @param pts An sf POINT layer whose points have a location.
+#' @return A numeric matrix of two or three columns.
+#' @keywords internal
+#' @noRd
+.measure_xy <- function(pts) {
+  xy <- sf::st_coordinates(pts)[, 1:2, drop = FALSE]
+  if (.is_longlat(pts)) .sphere_xyz(xy) else xy
+}
+
+# The radius of the sphere sf (through s2) measures lon/lat layers on, in
+# metres, so that these distances are those of sf::st_distance().
+.SPHERE_R <- 6371010
+
+# Longitude and latitude as points on that sphere.  cospi() and sinpi() are
+# exact at 90 and 180 degrees, so one location written as longitude 180 and
+# as -180, and a pole under any longitude, is one point.
+.sphere_xyz <- function(ll) {
+  lon <- ll[, 1L]
+  wide <- which(abs(lon) > 180)      # rows without a location are NA
+  lon[wide] <- (lon[wide] + 180) %% 360 - 180
+  lon <- lon / 180; lat <- ll[, 2L] / 180
+  unname(cbind(cospi(lat) * cospi(lon), cospi(lat) * sinpi(lon), sinpi(lat)) * .SPHERE_R)
+}
+
+# Straight-line lengths between rows of `xy` as distances: great-circle ones
+# for points on the sphere (three columns), and as they are in the plane.
+.measured_len <- function(d, xy) {
+  if (ncol(xy) != 3L) return(d)
+  d[] <- 2 * .SPHERE_R * asin(pmin(1, d / (2 * .SPHERE_R)))
+  d
+}
+
+# The rows of `xyz` within the great-circle distance `dist` of each row in
+# `at`, as sf::st_is_within_distance() lists them.  One row at a time, so
+# that no n by n matrix is held.
+.sphere_within <- function(xyz, at, dist) {
+  c2 <- (2 * .SPHERE_R * sin(min(dist / (2 * .SPHERE_R), pi / 2)))^2
+  if (dist >= pi * .SPHERE_R) c2 <- Inf
+  x <- xyz[, 1L]; y <- xyz[, 2L]; z <- xyz[, 3L]
+  lapply(at, function(i)
+    which((x - x[i])^2 + (y - y[i])^2 + (z - z[i])^2 <= c2))
+}
+
+
+#' Was a layer moved to EPSG:3857 because no local projection fits it?
+#'
+#' @param before The layer as given.
+#' @param after \code{ensure_projected(before)}.
+#' @return \code{TRUE} or \code{FALSE}: \code{FALSE} for a layer the
+#'   caller projected to EPSG:3857.
+#' @keywords internal
+#' @noRd
+.in_global_crs <- function(before, after)
+  (.is_longlat(before) || is.null(.crs_or_null(before))) &&
+    isTRUE(sf::st_crs(after) == sf::st_crs(3857))
+
+
+#' A layer in longitude and latitude, for distances on the sphere
+#'
+#' Taken from the layer as given and not moved back from its copy in
+#' EPSG:3857, which would round the coordinates.  A row that copy has no
+#' location for (a latitude beyond 90) is empty here too, so the rows left
+#' out are the same.
+#'
+#' @param x An sf POINT layer, as given.
+#' @param moved The same rows in EPSG:3857: a CRS-less \code{x} was taken for
+#'   degrees, or for EPSG:3857, on the way there, and is read alike here.
+#' @return \code{x} in EPSG:4326.
+#' @keywords internal
+#' @noRd
+.lonlat_of_global <- function(x, moved) {
+  gone <- which(!.located_rows(moved))
+  if (is.null(.crs_or_null(x)))
+    x <- if (isTRUE(.looks_like_lonlat(x)$lonlat)) sf::st_set_crs(x, 4326) else
+      sf::st_set_crs(x, 3857)
+  if (length(gone)) x <- .empty_unlocated(x, gone, lat = TRUE)
+  # A CRS equal to EPSG:4326 can go by another name (OGC:CRS84, "WGS 84"), and
+  # the folds record the name.  The name is changed and no coordinate moved.
+  if (isTRUE(sf::st_crs(x) == sf::st_crs(4326))) sf::st_set_crs(x, 4326) else
+    .transform_keep_unlocated(x, 4326)
+}
+
+
+#' Prediction points in the CRS the data points are measured in
+#'
+#' @param x The prediction points, an sf POINT layer.
+#' @param pts The data points, in the measuring CRS.
+#' @param caller Calling function name, for the warnings.
+#' @return \code{x} in the CRS of \code{pts}.
+#' @keywords internal
+#' @noRd
+.to_measured_crs <- function(x, pts, caller) {
+  ll <- .is_longlat(pts)
+  out <- .transform_or_stamp(x, if (ll) sf::st_crs(3857) else sf::st_crs(pts),
+                             what = "prediction_points", caller = caller)
+  if (ll) .lonlat_of_global(x, out) else out
+}
+
+
+#' Nearest row of \code{data} to each row of \code{query}
 #'
 #' \pkg{FNN}'s kd-tree when it is installed, and otherwise
 #' \code{sf::st_nearest_feature()}, which is indexed too.  The distance is
-#' Euclidean in both.
+#' Euclidean in both.  Points on the sphere (\code{.measure_xy()}) are always
+#' searched with \pkg{FNN}, and their distance is the great-circle one.
 #'
-#' @param query,data Two-column coordinate matrices.
+#' @param query,data Coordinate matrices of two or three columns.
 #' @param use_fnn Whether to use \pkg{FNN}.
 #' @return A list: \code{index} (row of \code{data}) and \code{dist}.
 #' @keywords internal
 #' @noRd
 .nn_xy <- function(query, data,
                    use_fnn = requireNamespace("FNN", quietly = TRUE)) {
-  if (isTRUE(use_fnn)) {
+  if (isTRUE(use_fnn) || ncol(data) == 3L) {
     kn <- FNN::get.knnx(data, query, k = 1L)
     return(list(index = as.integer(kn$nn.index[, 1L]),
-                dist  = as.numeric(kn$nn.dist[, 1L])))
+                dist  = .measured_len(as.numeric(kn$nn.dist[, 1L]), data)))
   }
   idx <- sf::st_nearest_feature(.xy_points(query), .xy_points(data))
   list(index = idx,
@@ -8230,14 +8605,14 @@ make_folds <- function(points_sf, k,
 #' The held-out distance of plain leave-one-out.  A co-located duplicate is
 #' at distance 0.
 #'
-#' @param xy Two-column coordinate matrix with at least two rows.
+#' @param xy Coordinate matrix (\code{.measure_xy()}) with at least two rows.
 #' @param use_fnn Whether to use \pkg{FNN}.
 #' @return A numeric vector, one distance per row.
 #' @keywords internal
 #' @noRd
 .loo_dist_xy <- function(xy, use_fnn = requireNamespace("FNN", quietly = TRUE)) {
-  if (isTRUE(use_fnn))
-    return(as.numeric(FNN::get.knn(xy, k = 1L)$nn.dist[, 1L]))
+  if (isTRUE(use_fnn) || ncol(xy) == 3L)
+    return(.measured_len(as.numeric(FNN::get.knn(xy, k = 1L)$nn.dist[, 1L]), xy))
   # sf::st_nearest_feature(x) with `y` missing gives each feature's nearest
   # among the others, in n^2 time: 68 s at 8,000 points.  The indexed search
   # needs two sets.  Two different rows differ in at least one bit of their
@@ -8259,7 +8634,7 @@ make_folds <- function(points_sf, k,
 
 #' Each point's distance to the nearest point of another fold
 #'
-#' @param xy Two-column coordinate matrix.
+#' @param xy Coordinate matrix (\code{.measure_xy()}).
 #' @param lab Integer fold label per row, in \code{1..k}.
 #' @param k Number of folds.
 #' @param use_fnn Whether to use \pkg{FNN}.
@@ -8330,7 +8705,10 @@ make_folds <- function(points_sf, k,
 #' different candidate.  A centre that attracts no point is dropped, so fewer
 #' than \code{q} clusters can come back.
 #'
-#' @param xy Two-column coordinate matrix: the frame of
+#' Points on the sphere, three columns, go to the nearest centre as
+#' \pkg{FNN} finds it: they have no unit or origin that could move a tie.
+#'
+#' @param xy Two- or three-column coordinate matrix: the frame of
 #'   \code{.kmeans_frame()}.
 #' @param xy_u Its distinct rows.
 #' @param q Number of clusters asked for, at most \code{nrow(xy_u)}.
@@ -8346,7 +8724,8 @@ make_folds <- function(points_sf, k,
   cen <- xy_u[sample.int(nrow(xy_u), q), , drop = FALSE]
   cl <- integer(0)
   for (it in seq_len(iter_max)) {
-    new <- .nearest_centre(xy[, 1L], xy[, 2L], cen[, 1L], cen[, 2L], use_fnn, rnd = rnd)
+    new <- if (ncol(xy) == 3L) as.integer(FNN::get.knnx(cen, xy, k = 1L)$nn.index[, 1L])
+           else .nearest_centre(xy[, 1L], xy[, 2L], cen[, 1L], cen[, 2L], use_fnn, rnd = rnd)
     new <- match(new, sort(unique(new)))
     if (identical(new, cl)) break
     cl <- new
@@ -8427,9 +8806,11 @@ make_folds <- function(points_sf, k,
 #' of the coordinates, which move with the unit and the origin, settled
 #' them; in the frame the coordinates are the same in every unit and origin
 #' but for a location within its own rounding noise of the middle of a step.
-#' The held-out distances and \eqn{W} are in the unit of \code{xy}.
+#' The held-out distances and \eqn{W} are in the unit of \code{xy}.  Points
+#' on the sphere (\code{.measure_xy()}) are clustered in three dimensions, so
+#' a cluster can lie across longitude 180 or a pole.
 #'
-#' @param xy Two-column coordinate matrix of the samples.
+#' @param xy Coordinate matrix of the samples (\code{.measure_xy()}).
 #' @param g_target Finite prediction-to-data distances.
 #' @param k Number of folds, between 2 and \code{nrow(xy)}.
 #' @param min_train,balance_tol As in \code{make_folds()}.
@@ -8492,11 +8873,12 @@ make_folds <- function(points_sf, k,
     z  <- fr$z
     # The rounding of the coordinates as given, in the units of the frame,
     # for the ties of the k-means step (.tie_note()).
-    rnd <- if (use_ward) NULL else .tie_rounding(xy, scale = fr$scale)
+    rnd <- if (use_ward || ncol(xy) == 3L) NULL else .tie_rounding(xy, scale = fr$scale)
     # The ties that are left go by the order of the points, so the points are
     # sorted for the clustering and the clusters do not depend on the order of
     # the rows.
-    by_xy <- order(z[, 1L], z[, 2L], xy[, 1L], xy[, 2L])
+    cols  <- function(m) lapply(seq_len(ncol(m)), function(j) m[, j])
+    by_xy <- do.call(order, c(cols(z), cols(xy)))
     z     <- z[by_xy, , drop = FALSE]
     if (use_ward) {
       tree <- stats::hclust(stats::dist(z), method = "ward.D2")
@@ -8817,6 +9199,178 @@ make_folds <- function(points_sf, k,
 }
 
 
+#' Does a lon/lat layer get the global projection when it is projected alone?
+#'
+#' EPSG:3857 on a layer that took its CRS from something else (a boundary, a
+#' supplied range) does not say that the layer covers the globe.
+#'
+#' @param x An sf object.
+#' @return \code{TRUE} or \code{FALSE}; \code{NA} for coordinates that are not
+#'   in longitude and latitude, which have no projection to choose.
+#' @keywords internal
+#' @noRd
+.fits_only_global_crs <- function(x) {
+  x <- .xy_if_mixed(x)
+  if (is.null(.crs_or_null(x)) && isTRUE(.looks_like_lonlat(x)$lonlat))
+    x <- sf::st_set_crs(x, 4326)
+  if (!.is_longlat(x)) return(NA)
+  isTRUE(.pick_local_projected_crs(x)$crs == sf::st_crs(3857))
+}
+
+
+#' Warn that distances on a layer covering the globe are not true metres
+#'
+#' \code{ensure_projected()} gives a lon/lat layer that no local projection
+#' fits EPSG:3857, with a log line.  Mercator stretches distances by
+#' 1/cos(latitude) and cuts the Earth at longitude 180.  The folds that lay
+#' no grid are measured on the sphere there (\code{.sphere_xyz()}) and need
+#' no warning; blocks and a variogram range do.  A layer that only
+#' straddles 180, or circles a pole, gets a projection of its own and is not
+#' warned about, nor is data the caller projected.  A regional layer that took
+#' EPSG:3857 from a lon/lat \code{boundary} covering the globe is warned about
+#' in words that name the boundary.
+#'
+#' @param before The layer as given.
+#' @param after The layer once projected.
+#' @param caller Calling function name.
+#' @param what What rests on the distances, for the message; \code{NULL}
+#'   when nothing does, and nothing is warned.
+#' @param boundary The boundary whose CRS \code{after} may have taken: a
+#'   projected one is the caller's choice of CRS.
+#' @param given_crs The CRS \code{after} was moved to when it was not chosen
+#'   from the layer (\code{fold_separation()} measures in the range's), or
+#'   \code{NULL}.
+#' @return \code{TRUE}, invisibly, when it warned.
+#' @keywords internal
+#' @noRd
+.warn_global_distances <- function(before, after, caller, what, boundary = NULL,
+                                   given_crs = NULL) {
+  chosen <- .is_longlat(before) || is.null(.crs_or_null(before))
+  given  <- !is.null(boundary) && !is.null(.crs_or_null(boundary)) &&
+    !.is_longlat(boundary)
+  if (is.null(what) || !chosen || given ||
+      !isTRUE(sf::st_crs(after) == sf::st_crs(3857)))
+    return(invisible(FALSE))
+  # With nothing else to take a CRS from, EPSG:3857 is the layer's own.
+  own <- if (is.null(boundary) && is.null(given_crs)) TRUE else
+    .fits_only_global_crs(before)
+  if (is.na(own) || (!own && is.null(boundary))) return(invisible(FALSE))
+  why <- if (own) "no local projection fits the extent of this lon/lat layer" else
+    paste0("the data take their projection from `boundary`, and no local ",
+           "projection fits its lon/lat extent")
+  fix <- if (!own)
+    paste0("Crop `boundary` to the area around the data, or transform it to a ",
+           "projected CRS whose distances suit the data.")
+  else if (is.null(boundary))
+    paste0("Split the layer into regions, or project it first to a CRS whose ",
+           "distances suit it.")
+  else
+    paste0("Split the layer and `boundary` into regions, or project both first ",
+           "to a CRS whose distances suit them.")
+  .warn_classed(
+    "spatialkit_global_distances",
+    paste0("%s(): %s, so distances are measured in EPSG:3857 (Web Mercator) ",
+           "and are not true metres: they read 1/cos(latitude) times too long ",
+           "(2 times at 60 degrees), and two points on either side of ",
+           "longitude 180 read almost the Earth's circumference apart. %s on ",
+           "them. %s"),
+    caller, why, what, fix)
+  invisible(TRUE)
+}
+
+
+#' Warn that a range given as a fold length was measured in another CRS
+#'
+#' An \code{estimate_sac_range()} result records the CRS it is a length in.
+#' \code{make_folds()} reads \code{buffer}, \code{block_size} and \code{phi}
+#' in the CRS of its folds: a range in feet was read as metres, and one in Web
+#' Mercator as great-circle metres on a layer covering the globe, with nothing
+#' said.  The number is used as given; a plain number records no CRS and is
+#' not warned about, nor is a range whose length is the same to 5\% in both.
+#'
+#' Where on the layer the range was estimated is not known, and a projection
+#' fitted to one region is far off elsewhere.  So the two CRSs are compared at
+#' the place on the layer where they agree best, and on a layer no local
+#' projection fits by their units alone: a range in metres from one region's
+#' own projection is a length in great-circle metres.  Web Mercator is the
+#' exception, being long almost everywhere: it is compared at the centre, and
+#' always warned about on such a layer.
+#'
+#' @param x The value given.
+#' @param arg Its argument name.
+#' @param pts The points the folds are measured on; in longitude and latitude
+#'   when that is along great circles (\code{.lonlat_of_global()}).
+#' @param label The method.
+#' @param global Whether no local projection fits the layer
+#'   (\code{.in_global_crs()}).
+#' @return \code{TRUE}, invisibly, when it warned.
+#' @keywords internal
+#' @noRd
+.warn_range_other_crs <- function(x, arg, pts, label, global) {
+  from <- attr(x, "crs")
+  to   <- .crs_or_null(pts)
+  if (!inherits(from, "crs") || is.na(from) || is.null(to) || isTRUE(from == to) ||
+      isTRUE(sf::st_is_longlat(from)) || !is.numeric(x) || length(x) != 1L ||
+      !is.finite(x) || x <= 0)
+    return(invisible(FALSE))
+  r <- as.numeric(x)
+  mercator <- isTRUE(from == sf::st_crs(3857))
+  if (global && mercator) {
+    .warn_classed(
+      "spatialkit_global_distances",
+      paste0("make_folds(%s): `%s` is a range measured in EPSG:3857 (Web Mercator), ",
+             "and no local projection fits the extent of this lon/lat layer, so the ",
+             "folds are measured along great circles, in metres. The number (%s) is ",
+             "used as given, and Web Mercator lengths read 1/cos(latitude) times too ",
+             "long (2 times at 60 degrees). Give `%s` as a plain number of ",
+             "great-circle metres (as.numeric() drops the CRS), or split the layer ",
+             "into regions."),
+      label, arg, .fmt_len(r), arg)
+    return(invisible(TRUE))
+  }
+  same <- function(there) is.finite(there) & abs(there / r - 1) <= 0.05
+  if (global) {
+    there <- r * .crs_unit_metres(from)
+    if (is.na(there)) return(invisible(FALSE))
+  } else {
+    there <- .range_to_crs(r, from, to, sf::st_bbox(pts))
+    if (!same(there) && !mercator) {
+      g  <- sf::st_geometry(pts)
+      at <- unique(round(seq(1, length(g), length.out = 50L)))
+      there <- c(there, vapply(at, function(i)
+        .range_to_crs(r, from, to, sf::st_bbox(g[i])), 0))
+      there <- there[order(abs(log(there / r)))][1L]
+    }
+  }
+  if (same(there)) return(invisible(FALSE))
+  .warn_and_log(
+    paste0("make_folds(%s): `%s` is a range measured in %s, and the folds are measured ",
+           "%s. The number (%s) is used as given%s. Estimate the range on the layer ",
+           "passed here, or give `%s` as a plain number (as.numeric() drops the CRS) in ",
+           "the units of the folds."),
+    label, arg, .fold_crs_text(.fold_crs_label(from)),
+    if (.is_longlat(pts)) "along great circles, in metres" else
+      paste("in", .fold_crs_text(.fold_crs_label(pts))),
+    .fmt_len(r),
+    if (is.finite(there)) sprintf("; the range is about %s there", .fmt_len(there)) else "",
+    arg)
+  invisible(TRUE)
+}
+
+# Metres in one unit of a projected CRS; NA when it names no unit.
+.crs_unit_metres <- function(cr) {
+  u <- cr$ud_unit
+  if (is.null(u)) return(as.numeric(cr$to_meter %||% NA_real_)[1L])
+  tryCatch({ units(u) <- "m"; as.numeric(u) }, error = function(e) NA_real_)
+}
+
+# `what` for the blocks a cv_*() builds: only a size in CRS units is a distance.
+.block_distance_what <- function(block_size, auto_range) {
+  if (!is.null(block_size)) "`block_size` is read"
+  else if (isTRUE(auto_range)) "The autocorrelation range that sizes the blocks rests"
+}
+
+
 #' Say which arguments of \code{make_folds()} the method does not read
 #'
 #' \code{method} defaults to random folds, so \code{make_folds(x, k = 5,
@@ -9060,9 +9614,11 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
                   what = "a single number of nearest neighbours when adaptive = TRUE")
 
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
-  folds <- .folds_from_labels(folds, data_sf, "cv_gwr")
+  data_sf <- .int64_row_ids(data_sf)
+  folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "cv_gwr")
   boundary <- .cv_boundary_crs(boundary, "cv_gwr")
-  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize)
+  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars,
+                            .cv_prep_boundary(boundary, data_sf), pointize)
   if (!("..row_id" %in% names(dat_sf)))
     stop("cv_gwr(): `prep_model_data()` must preserve `..row_id`.")
 
@@ -9075,6 +9631,8 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
 
   if (is.null(folds)) {
     message("cv_gwr(): no folds supplied -- using spatial block k-fold CV (k=", k, ").")
+    .warn_global_distances(data_sf, dat_sf, "cv_gwr",
+                           .block_distance_what(block_size, auto_range), boundary)
     folds <- make_folds(dat_sf, k = k, method = "block_kfold",
                         seed = seed,
                         boundary = .cv_boundary_crs(boundary, "cv_gwr", to = dat_sf),
@@ -9360,9 +9918,11 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
   cov_lv  <- .check_coverage_levels(coverage_levels)
 
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
-  folds <- .folds_from_labels(folds, data_sf, "cv_bayes")
+  data_sf <- .int64_row_ids(data_sf)
+  folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "cv_bayes")
   boundary <- .cv_boundary_crs(boundary, "cv_bayes")
-  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize)
+  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars,
+                            .cv_prep_boundary(boundary, data_sf), pointize)
   if (!("..row_id" %in% names(dat_sf)))
     stop("cv_bayes(): `prep_model_data()` must preserve `..row_id`.")
 
@@ -9376,6 +9936,8 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
 
   if (is.null(folds)) {
     message("cv_bayes(): no folds supplied -- using spatial block k-fold CV (k=", k, ").")
+    .warn_global_distances(data_sf, dat_sf, "cv_bayes",
+                           .block_distance_what(block_size, auto_range), boundary)
     folds <- make_folds(dat_sf, k = k, method = "block_kfold",
                         seed = seed,
                         boundary = .cv_boundary_crs(boundary, "cv_bayes", to = dat_sf),
@@ -9703,7 +10265,11 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
 #'   `$folds_ids`, while its `$folds_list` holds two unnamed vectors per fold
 #'   and is refused by name.  Train and test must be disjoint; a fold that
 #'   trains on its own test rows is not a cross-validation split and is
-#'   refused with an error.  IDs naming no row of the prepared data are
+#'   refused with an error.  A row named more than once in one fold's `test`
+#'   is held out once there, with a warning of class
+#'   `spatialkit_fold_test_repeated`; repeats in `train`, and rows in the test
+#'   sets of several folds (repeated cross-validation), are used as given.
+#'   IDs naming no row of the prepared data are
 #'   dropped with a logged count (expected when rows were removed for missing
 #'   values; a sign the folds came from other data when they were not).  When
 #'   `NULL`, the folds are `make_folds(method = "block_kfold")`, built with
@@ -9727,8 +10293,12 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
 #'   afterwards.  Default 123; `NULL` draws the per-fold seeds from the
 #'   session's RNG state, and advances it.
 #' @param boundary Optional polygon layer (sf or sfc).  Data without a CRS are
-#'   aligned to it, and the blocks built when `folds` is `NULL` are clipped to
-#'   it (see [make_folds()] and [spatialkit-geometry]).
+#'   aligned to it, lon/lat data are projected to its CRS (or to the one
+#'   [ensure_projected()] chooses for it), and the blocks built when `folds`
+#'   is `NULL` are clipped to it (see [make_folds()] and
+#'   [spatialkit-geometry]).  Projected data keep their CRS, whatever the
+#'   boundary's: distances such as `block_size` or a fixed GWR bandwidth stay
+#'   in the units of the data.
 #' @param pointize How a feature that is not a point is reduced to one before
 #'   fitting: a mode of [coerce_to_points()].  Default `"auto"`.
 #' @param predict_args A list of extra arguments for `predict()` on each
@@ -9746,7 +10316,10 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
 #'   other element must be named, hold one value, and not reuse a column
 #'   `fold_metrics` already has; anything else is an error.  A
 #'   `fold_info_fn` that throws on a fold is logged, its columns are `NA` for
-#'   that fold, and `fold_status$message` says so; the fold is kept.
+#'   that fold, and `fold_status$message` says so; the fold is kept.  A column
+#'   whose type differs from fold to fold (a string on one, a number on the
+#'   next) is returned as character, with a warning of class
+#'   `spatialkit_fold_info_types`.
 #' @param p Number of predictors for the per-fold adjusted
 #'   \eqn{R^2}{R^2}, or `NULL` to skip it.  It applies only to models with
 #'   one global parameter count; pass `NULL` for models with spatially
@@ -9964,7 +10537,8 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
   metrics <- .check_metrics_fn(metrics, .caller)
 
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
-  folds <- .folds_from_labels(folds, data_sf, .caller)
+  data_sf <- .int64_row_ids(data_sf)
+  folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, .caller)
   boundary <- .cv_boundary_crs(boundary, .caller)
   # A `fit_fn` that calls one of the package's fitters prepares each fold's
   # training rows again, and a response too far from zero for doubles to
@@ -9972,7 +10546,8 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
   # preparation of the layer below.
   end_run <- .once_per_run("spatialkit_response_imprecise")
   on.exit(end_run(), add = TRUE)
-  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars, boundary, pointize)
+  dat_sf <- prep_model_data(data_sf, response_var, predictor_vars,
+                            .cv_prep_boundary(boundary, data_sf), pointize)
   keep_idx <- dat_sf$`..row_id`
 
   # Refuse folds built from other data before anything is fitted: the splits
@@ -9982,6 +10557,8 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
 
   if (is.null(folds)) {
     message(.caller, "(): no folds supplied -- using spatial block k-fold CV (k=", k, ").")
+    .warn_global_distances(data_sf, dat_sf, .caller,
+                           .block_distance_what(block_size, auto_range), boundary)
     folds <- make_folds(dat_sf, k = k, method = "block_kfold",
                         seed = seed,
                         boundary = .cv_boundary_crs(boundary, .caller, to = dat_sf),
@@ -10072,7 +10649,8 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
 #' @keywords internal
 #' @noRd
 .check_row_ids <- function(id, caller) {
-  if (anyDuplicated(id))
+  # any(duplicated()): anyDuplicated() has no bit64 method (.int64_row_ids()).
+  if (any(duplicated(id)))
     stop(sprintf(paste0("%s(): `..row_id` has %d duplicated value(s). ",
                         "Row IDs are what fold splits are made of, so every row ",
                         "needs its own; drop the column to let %s() ",

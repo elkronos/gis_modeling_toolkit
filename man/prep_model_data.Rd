@@ -103,6 +103,15 @@ projected, with a warning, and others are passed through as they are.
 A small planar survey inside the lon/lat envelope is read as degrees, so
 set the CRS on \code{data_sf} if the data are planar.
 
+A response or predictor of class \code{integer64} (bit64; \pkg{arrow},
+database drivers and \code{data.table::fread()} return it) comes back as
+double, here and in every function that reads such a column, whether or not
+bit64 is loaded.  Its \code{NA} stays \code{NA}, and a value beyond
+\eqn{2^{53}} is rounded to the nearest double.
+The other columns, row IDs among them, are read the same way where the
+class would be lost: a whole number a double cannot hold exactly is then
+returned as text.
+
 The response may not appear in \code{predictor_vars}.  Using it as its own
 predictor is leakage no backend catches (an out-of-bag \eqn{R^2} near 1 in
 the random forest, a silently reduced design matrix in GWR, duplicated

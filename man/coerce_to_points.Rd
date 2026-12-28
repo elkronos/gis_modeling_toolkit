@@ -26,7 +26,9 @@ of \code{\link[=ensure_projected]{ensure_projected()}} takes its coordinates for
 projection reads them as EPSG:4326 (with a warning), and the midpoints
 returned are geodesic ones brought back to the input's numbers, not
 planar midpoints.  Set the CRS, or pass \code{tmp_project = FALSE}, for
-planar data.}
+planar data.  The test reads all of \code{x}, and is not run on a layer whose
+\code{crs_assumed} attribute is \code{"none"} (see \code{\link[=ensure_projected]{ensure_projected()}}), which
+is read as planar in every mode.}
 }
 \value{
 An sf object with its geometry reduced to POINTs, row for row
@@ -145,6 +147,13 @@ dimension, XY or XYZ throughout, is read as it is, and so is a layer
 whose only geometries of another dimension than the first are empty and
 not points.
 
+The points of one layer have one dimension, with one exception, for M,
+given at the end of this section.  In a layer XYZ
+throughout, a POINT kept under \code{"auto"} and the midpoint of a line have a
+Z, and the points of polygons, multipoints and collections are XY.  When
+\code{x} gives points of both kinds, they all come back in XY, with a warning
+of the same class whose \code{rows} are the rows whose point had a Z.
+
 GEOS does not read M coordinates.  When the mode reduces a geometry that
 carries M (XYM or XYZM) to a point (any such geometry under
 \code{"centroid"}, \code{"point_on_surface"} and \code{"line_midpoint"}, any that is
@@ -155,6 +164,13 @@ geometry carries M as its \code{rows}.  Empty geometries are not counted.  A
 POINT layer that carries M is returned as it is under \code{"auto"}.  Mode
 \code{"bbox_center"} reads the box of each geometry and gives XY points for
 any layer, with no warning about Z or M.
+
+The exception: under \code{"auto"}, POINT rows that carry M keep it beside an
+empty geometry of another type, whose point is an empty one in XY.  The
+points of such a layer mix dimensions, without a warning, so
+\code{sf::st_coordinates()} and \code{sf::st_distance()} can misread them and
+\code{sf::st_transform()} can stop.  Pass \code{sf::st_zm(x)}, or leave the empty
+rows out, before using the points.
 }
 
 \section{Errors}{

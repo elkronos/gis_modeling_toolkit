@@ -239,7 +239,9 @@ A variogram model.  \code{sac} is a \code{\link{estimate_sac_range}()}
 result carrying one (\code{attr(, "variogram_model")}); when \code{NULL}
 it is estimated here from the response.  The model families are the ones
 the package interprets elsewhere: exponential, spherical and Gaussian
-components with a nugget.  Anything else is refused by name.  A
+components with a nugget.  Anything else is refused by name, and so is a
+model whose 3-D anisotropy terms (\pkg{gstat}'s \code{ang2}, \code{ang3},
+\code{anis2}) change distances in x and y.  A
 model whose range was not identified (an \code{NA} estimate with the
 model attached) is used with a warning that says why it was refused, and
 the reason is kept as \code{attr(, "rejected_reason")}: a range past the

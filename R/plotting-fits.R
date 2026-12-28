@@ -582,6 +582,14 @@ plot.sac_range <- function(x, ...) {
     ), collapse = "\n")
     p <- p + ggplot2::labs(caption = .wrap_label(overlay_caption, 72))
   }
+  # The points are all pairs, and variogramLine() draws an anisotropic model
+  # in one direction, east-west: said, or the line reads as a poor fit.
+  if (any(c(vm$anis1, if (!is.null(overlay)) attr(overlay, "variogram_model")$anis1) < 1,
+          na.rm = TRUE) || .vgm_is_tilted(vm) ||
+      (!is.null(overlay) && .vgm_is_tilted(attr(overlay, "variogram_model"))))
+    p <- p + ggplot2::labs(caption = .wrap_label(paste(c(overlay_caption, paste0(
+      "The model is anisotropic: its line is drawn for the east-west ",
+      "direction.")), collapse = "\n"), 72))
   if (is.finite(sac)) {
     p <- p + ggplot2::geom_vline(xintercept = as.numeric(sac),
                                  linetype = "dotted", colour = "#B2182B") +
@@ -691,7 +699,17 @@ plot.sac_range <- function(x, ...) {
 #'   1e150, or a point that [make_folds()] left out of every fold because it
 #'   is empty or the CRS the folds were built in cannot place it) is not
 #'   drawn, and neither is a row of `boundary` with such a coordinate; one
-#'   warning says how many.
+#'   warning says how many.  Rows are matched to `folds` by a `..row_id`
+#'   column, or by position when there is none, and a layer whose rows sit
+#'   elsewhere than the ones the folds were built from (another layer, or the
+#'   same one re-sorted without `..row_id`) is refused with an error, as
+#'   [fold_separation()] refuses it.  The locations of 64 rows at most, those
+#'   `folds` records, are compared; the same layer in another CRS is drawn.
+#'   They are not compared, and the
+#'   layer is drawn, when the folds were built on polygons and it holds points
+#'   (or the reverse), when only one of the two has a CRS, when a subset with
+#'   `..row_id` holds none of the rows recorded, or when `folds` comes from a
+#'   version that did not record any.
 #' @param boundary Optional polygon layer (sf or sfc) to draw underneath.
 #' @param blocks Logical; draw the block polygons when `folds` carries them.
 #'   Default `TRUE`.
@@ -721,6 +739,8 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
          "(with `assignment`, `method` and `k`).", call. = FALSE)
   if (!inherits(points_sf, "sf"))
     stop("plot_folds(): `points_sf` must be an sf object.", call. = FALSE)
+  points_sf <- .int64_row_ids(points_sf)
+  folds     <- .int64_row_ids(folds)
 
   asg <- folds$assignment
   if (!all(c("row_id", "fold") %in% names(asg)))
@@ -744,6 +764,15 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
   if (n_assigned == 0L)
     stop("plot_folds(): no points matched the fold assignment; were `folds` ",
          "built from a different layer?", call. = FALSE)
+  # Rows without `..row_id` are numbered by position, so a re-sorted layer, or
+  # another one of the same size, was drawn in the wrong folds with nothing
+  # said.  Refused through the probe make_folds() records, as in
+  # fold_separation(), on the layer as passed.  A subset that carries its
+  # `..row_id` may hold none of the (at most 64) rows probed: nothing can be
+  # compared then, and the IDs place its rows.
+  if (!("..row_id" %in% names(points_sf)) ||
+      any(dat$..row_id %in% folds$params$row_probe$row_id))
+    .check_fold_provenance(folds, points_sf, "plot_folds")
 
   # A row without a location (.unlocated_features(): a coordinate that is
   # not finite or lies beyond 1e150) is left out of `points_sf` and of
@@ -764,6 +793,8 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
   fold_crs <- folds$params$crs
   fold_crs <- if (is.character(fold_crs) && length(fold_crs) == 1L && !is.na(fold_crs))
     tryCatch(sf::st_crs(fold_crs), error = function(e) sf::NA_crs_) else sf::NA_crs_
+  # Folds measured on the sphere left out the points EPSG:3857 cannot place.
+  if (.is_longlat(fold_crs)) fold_crs <- sf::st_crs(3857)
   cand <- which(no_fold & !left_out)
   if (length(cand) && !is.na(fold_crs) && !is.na(sf::st_crs(dat)) &&
       !isTRUE(sf::st_crs(dat) == fold_crs)) {
@@ -869,6 +900,9 @@ plot_folds <- function(folds, points_sf, boundary = NULL, blocks = TRUE) {
   u <- if (is.character(prm$crs) && length(prm$crs) == 1L &&
            !is.na(prm$crs) && nzchar(prm$crs))
     .crs_unit_short(prm$crs) else NA_character_
+  # Folds built in longitude and latitude are measured along great circles, in
+  # metres (.measure_xy()), not in the unit of that CRS.
+  if (identical(u, "degrees")) u <- "m"
   units <- if (!is.na(u)) paste0(" ", u) else ""
   switch(as.character(folds$method),
     random_kfold =

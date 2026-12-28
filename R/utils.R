@@ -93,6 +93,7 @@
       x0 <- sf::st_set_crs(x, 4326)
       if (identical(what, "boundary")) x0 <- .follow_edges(x0, crs, points)
       out <- .transform_keep_unlocated(x0, crs)
+      if (identical(what, "boundary")) out <- .join_at_180(x0, out)
       .warn_rows_unplaced(x0, out, caller = caller, arg = what, remedy = .UNPLACED_REMEDY)
       return(out)
     }
@@ -140,6 +141,7 @@
   # a vertex at latitude 95 lost that vertex in silence.
   if (identical(what, "boundary")) x <- .follow_edges(x, crs, points)
   out <- .transform_keep_unlocated(x, crs)
+  if (identical(what, "boundary")) out <- .join_at_180(x, out)
   .warn_rows_unplaced(x, out, caller = caller, arg = what, remedy = .UNPLACED_REMEDY)
   out
 }
@@ -220,6 +222,168 @@
   if (!is_sf) return(g)
   sf::st_geometry(x) <- g
   x
+}
+
+
+#' Turn 64-bit integer columns into doubles
+#'
+#' A column of class \code{integer64} (bit64; arrow, DBI and
+#' \code{data.table::fread()} return it) keeps its integers in the eight bytes
+#' of a double, and \code{is.numeric()} is \code{TRUE} for it.  Whatever drops
+#' the class (\code{as.matrix()}, \code{model.matrix()}, C code, and without
+#' bit64 loaded even \code{as.numeric()} and a row subset) then reads those
+#' bytes as a double: 5 is 2.5e-323, a negative number NaN and NA is 0.  Each
+#' exported function that reads variables converts them here before it does
+#' anything else with the rows.  A value beyond 2^53 is rounded to the nearest
+#' double.
+#'
+#' \code{..row_id} is an ID and not a variable, so it is read as one
+#' (\code{.int64_row_ids()}), named or not: what is matched against the IDs in a set
+#' of folds has to be read the same way in every function.
+#'
+#' @param x A data frame or sf object; anything else is returned as it came.
+#' @param cols Names of the columns to convert.  Names \code{x} does not have
+#'   are skipped, and so is a \code{cols} that is no character vector: the
+#'   callers' own checks speak of those.
+#' @return \code{x}.
+#' @keywords internal
+#' @noRd
+.int64_to_double <- function(x, cols) {
+  if (!is.data.frame(x)) return(x)
+  if (!is.character(cols)) cols <- character(0)
+  for (cn in setdiff(intersect(cols, names(x)), "..row_id"))
+    if (inherits(x[[cn]], "integer64")) x[[cn]] <- .decode_int64(x[[cn]])
+  .int64_row_ids(x)
+}
+
+
+#' Read 64-bit integer IDs and labels where bit64 is not loaded
+#'
+#' With bit64 loaded its methods subset, compare and print an ID as it is, and
+#' the column keeps its class.  Without them negative IDs are one group (each
+#' is NaN) and the IDs returned are the raw bytes.  They are read here as
+#' doubles when every one is exact as a double, and otherwise as text in full,
+#' so that no two IDs become one.
+#'
+#' @param x A data frame or sf object; anything else is returned as it came.
+#' @param cols Names of the columns to read.  Names \code{x} does not have
+#'   are skipped.
+#' @return \code{x}.
+#' @keywords internal
+#' @noRd
+.int64_ids <- function(x, cols = names(x)) {
+  if (isNamespaceLoaded("bit64") || !is.data.frame(x) || !is.character(cols))
+    return(x)
+  for (cn in intersect(cols, names(x))) x[[cn]] <- .int64_exact(x[[cn]])
+  x
+}
+
+
+#' Read the row IDs of a layer, or of a set of folds, that are integer64
+#'
+#' Row IDs are matched between the two, and either can hold plain numbers, so
+#' both are read as doubles with bit64 loaded too: \code{match()} compares
+#' "100000" with "1e+05", and \code{anyDuplicated()}, for which bit64 has no
+#' method, takes two negative IDs for one.
+#'
+#' @param x A data frame or sf object, whose \code{..row_id} is read, or
+#'   whatever the caller was given as \code{folds}.
+#' @return \code{x}.
+#' @keywords internal
+#' @noRd
+.int64_row_ids <- function(x) {
+  if (is.data.frame(x)) {
+    # `row_id` is the column of a make_folds() assignment table.
+    for (cn in intersect(c("..row_id", if (!inherits(x, "sf")) "row_id"), names(x)))
+      x[[cn]] <- .int64_exact(x[[cn]])
+    x
+  } else if (is.list(x) && !is.object(x)) {
+    x[] <- lapply(x, .int64_row_ids)
+    x
+  } else {
+    .int64_exact(x)
+  }
+}
+
+
+#' An integer64 vector as doubles, when that loses no digit
+#'
+#' @param v Any vector.
+#' @return \code{v} as it came when it is not \code{integer64}; otherwise
+#'   doubles, or, when a value is not exact as one, \code{v} with bit64
+#'   loaded and every digit as text without.
+#' @keywords internal
+#' @noRd
+.int64_exact <- function(v) {
+  if (!inherits(v, "integer64")) return(v)
+  out <- .decode_int64(v)
+  if (!any(abs(out) >= 2^53, na.rm = TRUE)) out
+  else if (isNamespaceLoaded("bit64")) v
+  else .decode_int64(v, text = TRUE)
+}
+
+
+#' Give the integer64 columns of a row subset their class back
+#'
+#' For the functions that return the caller's rows with columns they do not
+#' read.  Without bit64 loaded a row subset leaves such a column as the raw
+#' bytes with no class, which nothing after it can tell from a double.
+#'
+#' @param out Rows \code{rows} of \code{x}, after any number of subsets.
+#' @param x The rows as given.
+#' @param rows Integer row numbers in \code{x}, one per row of \code{out}.
+#' @param skip Names of columns of \code{out} that are not those of \code{x}.
+#' @return \code{out}.
+#' @keywords internal
+#' @noRd
+.int64_restore <- function(out, x, rows, skip = character(0)) {
+  for (cn in setdiff(intersect(names(out), names(x)), skip)) {
+    v <- x[[cn]]
+    if (!inherits(v, "integer64") || inherits(out[[cn]], "integer64")) next
+    bytes <- unclass(v)
+    bytes <- if (is.matrix(bytes)) bytes[rows, , drop = FALSE] else bytes[rows]
+    out[[cn]] <- structure(bytes, class = oldClass(v))
+  }
+  out
+}
+
+
+#' The numbers in an integer64 vector, read from its bytes without bit64
+#'
+#' @param text Return every digit as text, in place of the nearest double.
+#' @keywords internal
+#' @noRd
+.decode_int64 <- function(v, text = FALSE) {
+  half <- matrix(readBin(writeBin(as.vector(unclass(v)), raw()), "integer",
+                         n = 2L * length(v), size = 4L), nrow = 2L)
+  little <- identical(.Platform$endian, "little")
+  hi <- as.numeric(half[if (little) 2L else 1L, ])
+  lo <- as.numeric(half[if (little) 1L else 2L, ])
+  # The bit pattern of -2^31 is R's NA_integer_, and the low half has no sign.
+  hi[is.na(hi)] <- -2^31
+  lo[is.na(lo)] <- -2^31
+  lo[lo < 0]    <- lo[lo < 0] + 2^32
+  out <- hi * 2^32 + lo
+  # bit64's NA is the smallest integer.  Without bit64 loaded, x[i] <- NA puts
+  # the bytes of R's own NA_real_ in (quiet or not), a number above 9.2e18.
+  no_value <- (hi == -2^31 & lo == 0) |
+    (hi %in% c(0x7FF00000, 0x7FF80000) & lo == 1954)
+  if (text) {
+    # The magnitude in two halves again, divided by 10^6 one half at a time:
+    # no step passes 2^53.
+    neg  <- hi < 0
+    borrow <- neg & lo > 0
+    hi[neg]    <- -hi[neg] - borrow[neg]
+    lo[borrow] <- 2^32 - lo[borrow]
+    low  <- (hi %% 1e6) * 2^32 + lo
+    high <- (hi %/% 1e6) * 2^32 + low %/% 1e6
+    out  <- paste0(ifelse(neg, "-", ""),
+                   ifelse(high > 0, sprintf("%.0f%06.0f", high, low %% 1e6),
+                          sprintf("%.0f", low %% 1e6)))
+  }
+  out[no_value] <- NA
+  dim(out) <- dim(v)
+  out
 }
 
 
@@ -359,6 +523,41 @@
 }
 
 
+#' Polygons in degrees read, and repaired, in the plane by GEOS
+#'
+#' A polygon across longitude 180 is no shape in the plane as it is written
+#' (179.5 to -179.5): GEOS repaired it the long way round the globe, and s2
+#' then read other ground in it, or refused it.  It is read with its
+#' longitudes in one piece (\code{.across_180()}), repaired only where it is
+#' not valid so, and written back from -180 to 180.
+#'
+#' @param g An sfc in a geographic CRS.
+#' @return \code{.in_plane()}: \code{g} without its CRS, with those rows in
+#'   one piece.  \code{.repair_in_plane()}: \code{g} repaired.
+#' @keywords internal
+#' @noRd
+.in_plane <- function(g) {
+  am <- .across_180(g)
+  g  <- sf::st_set_crs(g, NA)
+  if (length(am$rows)) g[am$rows] <- am$unwrapped
+  g
+}
+
+.repair_in_plane <- function(g) {
+  crs    <- sf::st_crs(g)
+  across <- .across_180(g)$rows
+  if (!length(across))
+    return(sf::st_set_crs(.safe_make_valid(sf::st_set_crs(g, NA)), crs))
+  p    <- .in_plane(g)
+  bad  <- across[!(suppressWarnings(sf::st_is_valid(p[across])) %in% TRUE)]
+  rest <- setdiff(seq_along(g), across)
+  if (length(rest)) g[rest] <- sf::st_set_crs(.safe_make_valid(p[rest]), crs)
+  if (length(bad))
+    g[bad] <- .unturn_lon(sf::st_set_crs(.safe_make_valid(p[bad]), crs), 0)
+  g
+}
+
+
 #' Add vertices along the long edges of a lon/lat boundary
 #'
 #' A move to another CRS carries the vertices only, and the edges between
@@ -438,6 +637,58 @@
 }
 
 
+#' Join the parts of a boundary cut at longitude 180, once moved
+#'
+#' A polygon cut at 180 has one part that ends at 180 and one that starts at
+#' -180.  A CRS centred there puts the two edges about 1e-9 m apart, so their
+#' union kept two parts, every cell across the cut was clipped to two parts
+#' with a slit between them, and in degrees s2 refused some of those cells:
+#' the sides of the slit met or crossed there.  The part that starts at -180
+#' is moved again with 180 in its place, which is the same meridian, so the
+#' two edges are the same to the bit and the union joins them.  A CRS that
+#' splits the map at 180 (\code{.joins_across_180()}) keeps the parts at its
+#' two sides, and a polygon with vertices at both stays as it is.
+#'
+#' @param before The boundary in degrees, as it was moved.
+#' @param after The boundary moved.
+#' @return \code{after}, with those rows moved again.
+#' @keywords internal
+#' @noRd
+.join_at_180 <- function(before, after) {
+  g  <- sf::st_geometry(before)
+  to <- sf::st_crs(after)
+  if (!length(g) || !.is_longlat(g) || is.na(to) || .is_geographic_crs(to)) return(after)
+  polys <- function(s) if (inherits(s, "POLYGON")) list(unclass(s))
+                       else if (inherits(s, "MULTIPOLYGON")) unclass(s) else list()
+  at <- function(p, lon) {
+    m <- do.call(rbind, lapply(p, function(r) r[, 1:2, drop = FALSE]))
+    if (is.null(m)) numeric(0) else m[abs(m[, 1L] - lon) <= 1e-9, 2L]
+  }
+  west <- lapply(unclass(g), function(s) lapply(polys(s), at, lon = -180))
+  if (!any(lengths(unlist(west, recursive = FALSE)))) return(after)
+  east <- lapply(unclass(g), function(s) lapply(polys(s), at, lon = 180))
+  move <- Map(function(w, e) lengths(w) > 0L & lengths(e) == 0L, west, east)
+  rows <- which(vapply(move, any, logical(1)))
+  lat  <- unlist(west[rows])
+  if (!length(rows) || !length(unlist(east)) ||
+      !.joins_across_180(sf::st_crs(g), to, range(lat))) return(after)
+  turned <- lapply(rows, function(i) {
+    s <- g[[i]]
+    p <- polys(s)
+    p[move[[i]]] <- lapply(p[move[[i]]], lapply, function(r) {
+      r[abs(r[, 1L] + 180) <= 1e-9, 1L] <- 180
+      r
+    })
+    if (inherits(s, "MULTIPOLYGON")) structure(p, class = class(s))
+    else structure(p[[1L]], class = class(s))
+  })
+  out <- sf::st_geometry(after)
+  out[rows] <- .transform_keep_unlocated(sf::st_sfc(turned, crs = sf::st_crs(g)), to)
+  if (inherits(after, "sf")) sf::st_geometry(after) <- out else after <- out
+  after
+}
+
+
 #' Align the CRS of `a` to match `b` (transform if both defined & differ)
 #'
 #' A row of `a` with a coordinate that is not finite or lies beyond 1e150
@@ -468,6 +719,7 @@
   # back empty (.transform_keep_unlocated()), not as the rest of the feature.
   if (identical(arg, "boundary")) a <- .follow_edges(a, sf::st_crs(b), b)
   out <- .transform_keep_unlocated(a, sf::st_crs(b))
+  if (identical(arg, "boundary")) out <- .join_at_180(a, out)
   .warn_rows_unplaced(a, out, caller = caller, arg = arg, label = label,
                       remedy = .UNPLACED_REMEDY)
   out
@@ -1401,6 +1653,37 @@ setOldClass(c("spatialkit_rows", "sf"))
   warning(do.call(warningCondition,
                   c(list(message = msg, class = class, call = NULL), data)))
   invisible(msg)
+}
+
+
+#' Warn that a returned layer's own columns replace predictors of the model
+#'
+#' A function that adds columns to the layer it was given and returns it
+#' replaces columns of those names.  That is meant for a layer that is an
+#' earlier result, but a predictor the model was fitted with is lost from
+#' the layer, and \code{predict()} on it reads the new column in its place.
+#'
+#' @param caller Name of the calling function.
+#' @param columns The names the caller writes or removes.
+#' @param layer The layer, before they are written.
+#' @param predictor_vars The predictors of the model.
+#' @param arg The argument the layer came from, for the message.
+#' @return \code{invisible(NULL)}; called for the warning.
+#' @keywords internal
+#' @noRd
+.warn_predictor_replaced <- function(caller, columns, layer, predictor_vars, arg) {
+  hit <- intersect(intersect(columns, names(layer)), predictor_vars)
+  if (length(hit))
+    .warn_classed("spatialkit_predictor_replaced",
+                  paste0("%s(): predictor(s) %s of the model share a name with ",
+                         "the columns this function writes, and are replaced or ",
+                         "removed in the layer returned. The results were ",
+                         "computed from the predictor's own values, but predict() ",
+                         "on the returned layer would not find them: use %s for ",
+                         "that, or refit with the predictor renamed."),
+                  caller, paste(sQuote(hit, FALSE), collapse = ", "), arg,
+                  data = list(columns = hit))
+  invisible(NULL)
 }
 
 

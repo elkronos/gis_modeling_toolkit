@@ -22,7 +22,9 @@
 #'
 #' @param cor_fn Correlation function of distance, from
 #'   \code{.structured_correlation_fn()}: 1 at distance zero, without the
-#'   nugget.
+#'   nugget.  One with a \code{"cor_sep"} attribute (an anisotropic model)
+#'   is read at the separations along the sides, which are the axes of the
+#'   coordinates, averaged over their two relative signs.
 #' @param sx,sy Rectangle sides in the coordinate units.
 #' @param q Steps along each side.  At 100 the value is within 0.1 percent of
 #'   the integral for an exponential correlation with a range parameter down
@@ -36,8 +38,14 @@
   t <- u^3                                    # separation as a share of the side
   w <- (1 - t) * u^2                          # density times the step's length
   w <- w / sum(w)
-  d <- sqrt(outer((t * sx)^2, (t * sy)^2, `+`))
-  r <- as.numeric(cor_fn(as.numeric(d)))
+  cor_sep <- attr(cor_fn, "cor_sep", exact = TRUE)
+  r <- if (is.function(cor_sep)) {
+    dx <- rep(t * sx, times = q); dy <- rep(t * sy, each = q)
+    (cor_sep(dx, dy) + cor_sep(dx, -dy)) / 2
+  } else {
+    d <- sqrt(outer((t * sx)^2, (t * sy)^2, `+`))
+    as.numeric(cor_fn(as.numeric(d)))
+  }
   ok <- is.finite(r)
   if (!any(ok)) return(NaN)
   ww <- as.numeric(outer(w, w))
@@ -57,13 +65,20 @@
 #'
 #' @param cor_fn From \code{.vgm_correlation_fn()}.
 #' @param nugget,psill Nugget and total partial sill of the same model.
-#' @return A function of distance.
+#' @return A function of distance.  For an anisotropic model it carries the
+#'   \code{"cor_sep"} attribute of \code{cor_fn}, rescaled the same way:
+#'   without it \code{reliability} was that of the isotropic model at the
+#'   major range, whatever the ratio.
 #' @keywords internal
 #' @noRd
 .structured_correlation_fn <- function(cor_fn, nugget, psill) {
   force(cor_fn)
   up <- (nugget + psill) / psill
-  function(h) pmin(as.numeric(cor_fn(h)) * up, 1)
+  out <- function(h) pmin(as.numeric(cor_fn(h)) * up, 1)
+  cor_sep <- attr(cor_fn, "cor_sep", exact = TRUE)
+  if (is.function(cor_sep))
+    attr(out, "cor_sep") <- function(dx, dy) pmin(as.numeric(cor_sep(dx, dy)) * up, 1)
+  out
 }
 
 
@@ -174,7 +189,8 @@
 #' and the box's value was used, and a strip along an axis narrower than
 #' \eqn{s / 2} stopped \code{seq()}.
 #'
-#' @param cor_fn Correlation function of distance.
+#' @param cor_fn Correlation function of distance; its \code{"cor_sep"}
+#'   attribute, where it has one, is read instead.
 #' @param domain A polygon (sfc) in the coordinate units of \code{cor_fn}.
 #' @param area Its area.
 #' @param q Grid points per side of a square of the same area.
@@ -236,8 +252,12 @@
     domain)) > 0L
   m <- sum(inside)
   if (m < 10L) return(.rbar_rect(cor_fn, w, h))
+  cor_sep <- attr(cor_fn, "cor_sep", exact = TRUE)
   pairs_mean <- function(g) {
-    r <- as.numeric(cor_fn(as.numeric(stats::dist(g))))
+    r <- if (is.function(cor_sep)) {
+      p <- .pair_separations(g)
+      cor_sep(p$dx, p$dy)
+    } else as.numeric(cor_fn(as.numeric(stats::dist(g))))
     mean(r[is.finite(r)])
   }
   out <- pairs_mean(g[inside, , drop = FALSE])
@@ -1234,7 +1254,9 @@
 #'     in the cell means, from the fitted variogram alone via Krige's
 #'     additivity relation (Cressie 1996), for square cells of the level's
 #'     average area holding the level's average share of the layer's points
-#'     with a response (larger is better).
+#'     with a response (larger is better).  With an anisotropic variogram
+#'     in \code{sac} the squares' sides run along the axes of the CRS the
+#'     profile is computed in.
 #'     This is the shrinkage factor of Fay and Herriot (1979).  The curve
 #'     has an interior optimum, a broad one, which can lie below the range
 #'     floor.  \code{select_resolution()} reads it at the levels at or above
@@ -1577,7 +1599,9 @@
 #'   a sac whose \code{detrended} attribute says otherwise is used with a
 #'   warning.  Its range is read in its own CRS (\code{attr(sac, "crs")}),
 #'   to which the points are transformed first, so the area, the floor and
-#'   \code{cell_diam_median} are then in that CRS's units.  A sac whose
+#'   \code{cell_diam_median} are then in that CRS's units.  A model whose
+#'   3-D anisotropy terms (\pkg{gstat}'s \code{ang2}, \code{ang3},
+#'   \code{anis2}) change distances in x and y is an error.  A sac whose
 #'   range was rejected (\code{NA} with a \code{rejected_reason}) gives
 #'   \code{cp} its nugget (held to the semivariance of nearest-neighbour
 #'   pairs, and not at all when it is at the fit's lower bound), with a
@@ -2016,6 +2040,7 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
   levels_given <- !is.null(levels)
   if (!inherits(data_sf, "sf"))
     stop("resolution_profile(): `data_sf` must be an sf object.", call. = FALSE)
+  data_sf <- .int64_to_double(data_sf, c(response_var, predictor_vars))
   if (!is.logical(range_floor) || length(range_floor) != 1L || is.na(range_floor))
     stop("resolution_profile(): `range_floor` must be TRUE or FALSE.", call. = FALSE)
   if (!is.numeric(min_cell_n) || length(min_cell_n) != 1L || !is.finite(min_cell_n) ||
@@ -2726,6 +2751,9 @@ resolution_profile <- function(data_sf, response_var = NULL, predictor_vars = NU
     not_converged <- !is.null(rejected) &&
       (isFALSE(.vgm_converged(vm)) || grepl("converge", rejected, fixed = TRUE))
     cor_fn <- if (is.data.frame(vm)) .vgm_correlation_fn(vm) else NULL
+    # A refused range leaves the correlation function unused, tilted or not.
+    if (!is.null(cor_fn) && is.null(rejected))
+      .refuse_tilted_vgm(vm, "resolution_profile")
     if (!is.null(cor_fn)) {
       vg <- list(nugget = .vgm_nugget_of(vm),
                  psill  = sum(as.numeric(vm$psill[as.character(vm$model) != "Nug"])),

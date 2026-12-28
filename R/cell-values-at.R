@@ -47,6 +47,8 @@
 #' @param layer An sf layer.
 #' @param arg The argument of \code{cell_values_at()} the layer is, with its
 #'   backquotes.
+#' @param beside As for \code{.pointize_auto()}: \code{points}, for the
+#'   layers read as it is.
 #' @return An sf layer with the geometry column and no other, row for row
 #'   with \code{layer}.  A feature that is not a point is reduced to one by
 #'   \code{coerce_to_points(, "auto")}, whose conditions are passed on but
@@ -62,10 +64,10 @@
 #'   XY beside the POINT Z rows that are kept.
 #' @keywords internal
 #' @noRd
-.values_at_points <- function(layer, arg) {
+.values_at_points <- function(layer, arg, beside = layer) {
   g <- .xy_if_mixed_or_m(sf::st_sf(geometry = sf::st_geometry(layer)))
   if (nrow(g) > 0L && !all(sf::st_geometry_type(g, by_geometry = TRUE) == "POINT"))
-    g <- .xy_if_mixed(.pointize_auto(g, "cell_values_at", arg))
+    g <- .xy_if_mixed(.pointize_auto(g, "cell_values_at", arg, beside = beside))
   g
 }
 
@@ -894,6 +896,10 @@ cell_values_at <- function(newdata, values, points, response_var, id_col = "poly
     stop(sprintf(paste0("cell_values_at(): `values` has no ID column '%s', the ID column ",
                         "of `points`; it must be the summarize_by_cell() result for ",
                         "`points`."), id_col), call. = FALSE)
+  points <- .int64_ids(.int64_to_double(points, response_var), id_col)
+  rows   <- .int64_ids(.int64_to_double(rows, response_var), id_col)
+  values <- .int64_ids(.int64_to_double(values, setdiff(names(values), id_col)), id_col)
+  seeds  <- .int64_ids(seeds, id_col)
   # The frame returned names its first column after the ID column, so that
   # name cannot be another column's.
   reserved <- c("value", "estimate", "obs_lo", "obs_hi", "filled", "filled_from",
@@ -1126,7 +1132,7 @@ cell_values_at <- function(newdata, values, points, response_var, id_col = "poly
 
   # ---- the locations asked for -----------------------------------------------
   m     <- nrow(newdata)
-  where <- .values_at_points(newdata, "`newdata`")
+  where <- .values_at_points(newdata, "`newdata`", beside = points)
   placed <- .values_at_place(where, "newdata", "locations", crs, points_crs, as_lonlat)
   q     <- .values_at_xy(placed)
   # A row of `newdata` without a location as given has none here either, though
@@ -1137,8 +1143,8 @@ cell_values_at <- function(newdata, values, points, response_var, id_col = "poly
   qy <- q[live, 2L]
 
   if (by_seeds) {
-    seed_xy <- .values_at_xy(.values_at_place(.values_at_points(seeds, "`seeds`"), "seeds",
-                                              "seeds", crs, points_crs, as_lonlat))
+    seed_xy <- .values_at_xy(.values_at_place(.values_at_points(seeds, "`seeds`", beside = points),
+                                              "seeds", "seeds", crs, points_crs, as_lonlat))
     # A seed without a location as given has none here either, though a move
     # between CRSs can bring a coordinate beyond 1e150 back finite.
     seed_xy[!located, ] <- NA_real_

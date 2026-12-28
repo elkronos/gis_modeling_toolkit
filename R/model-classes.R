@@ -265,6 +265,7 @@ new_spatial_fit <- function(subclass, engine, formula, response_var,
            "(such as its coordinates) a name that is not a column of `data_sf`.",
            call. = FALSE)
   }
+  data_sf <- .int64_to_double(data_sf, c(response_var, predictor_vars))
   # `info` is a list the methods read extras from and the cache is added to:
   # a data.frame stopped below with "replacement has 0 rows", and a vector
   # was coerced to a list with a warning.  NULL is no extras.
@@ -1094,6 +1095,9 @@ model_metrics.spatial_fit <- function(object, newdata = NULL, ...) {
            object$response_var,
            "' to compute evaluation metrics. predict() can be used without it.",
            call. = FALSE)
+    # The predictors too: the predict() method of a new_spatial_fit() backend
+    # is the caller's own.
+    newdata <- .int64_to_double(newdata, c(object$response_var, object$predictor_vars))
     sp <- .scored_one_per_row(object, newdata, list(...))
     y_obs <- sf::st_drop_geometry(newdata)[[object$response_var]]
   }
@@ -1460,7 +1464,7 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
     # which the fit does not keep; the training rows are predicted afresh.
     newdata <- object$data_sf
   }
-  .check_predict_newdata(newdata, object, "predict.gwr_fit")
+  newdata <- .check_predict_newdata(newdata, object, "predict.gwr_fit")
 
   if (!requireNamespace("sp", quietly = TRUE))
     stop("predict.gwr_fit(): package 'sp' is required.", call. = FALSE)
@@ -1736,8 +1740,8 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
   # ordinary subset), were refused with "New factor levels are not allowed":
   # fitted() and summary() stopped, and predict() returned NA for every row.
   # A value outside the fitted levels becomes NA here, and brms would predict
-  # the reference level for it; predict.bayesian_fit() removes those rows
-  # before this is reached.
+  # the reference level for it; .set_aside_rows() removes those rows before
+  # this is reached.
   lv <- .bayes_fit_levels(object)
   for (cn in intersect(names(lv), names(pred_df)))
     pred_df[[cn]] <- factor(as.character(pred_df[[cn]]),
@@ -1797,6 +1801,92 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
 }
 
 
+#' Make the values a model has no level for truly missing
+#'
+#' A factor from \code{addNA()} or \code{factor(exclude = NULL)} has NA among
+#' its levels.  Assigning NA to it stores that level's code, which
+#' \code{complete.cases()} counts as present, so the row cleaning kept the
+#' row: a Bayesian model then gave it the reference level's value, or the NA
+#' level's where the model was fitted with one, under a warning that said NA.
+#' Here the code itself is made NA.  So is that of an NA held as a level, when
+#' the model was fitted without such a level.
+#'
+#' @param object A \code{bayesian_fit} or \code{gam_fit}.
+#' @param newdata The prediction layer.
+#' @param bad As \code{.bayes_unseen_levels()} returns it.
+#' @return \code{newdata}, with those values missing.
+#' @keywords internal
+#' @noRd
+.blank_unfitted <- function(object, newdata, bad) {
+  lv <- .bayes_fit_levels(object)
+  for (cn in intersect(names(lv), names(newdata))) {
+    v   <- newdata[[cn]]
+    out <- if (is.null(bad[[cn]])) rep(FALSE, length(v)) else bad[[cn]]
+    if (is.factor(v) && !anyNA(lv[[cn]]$levels))
+      out <- out | is.na(as.character(v))
+    if (!any(out)) next
+    if (is.factor(v)) {
+      code      <- as.integer(v)
+      code[out] <- NA_integer_
+      v <- structure(code, levels = levels(v), class = class(v))
+    } else {
+      v[out] <- NA
+    }
+    newdata[[cn]] <- v
+  }
+  newdata
+}
+
+
+#' Set aside the rows a bayesian_fit has no prediction for
+#'
+#' For \code{predict()} and \code{fitted()}.  One row with a level the model
+#' was not fitted with used to turn every prediction of the call into NA, with
+#' a log line and no R condition: brms refuses the whole newdata, and the
+#' failed draw was returned as all NA.  The rows are set aside here, the rest
+#' are predicted, and one warning says which levels and how many rows.
+#' Setting the value to NA lets the row cleaning drop them, so they come back
+#' NA through the same path as any incomplete row.  They must not reach brms
+#' as NA: it predicts the reference level for an NA factor value (1.07 where
+#' the row's own level gave 3.11).
+#'
+#' @param object A \code{bayesian_fit}.
+#' @param newdata The layer to predict, in the fit's CRS.
+#' @param caller,what Method name and name of the data, for the warning.
+#' @return A list with \code{data} (the rows that remain, as
+#'   \code{prep_model_data()} returns them) and \code{kept} (logical, one per
+#'   row of \code{newdata}).
+#' @keywords internal
+#' @noRd
+.set_aside_rows <- function(object, newdata, caller, what) {
+  n_orig  <- nrow(newdata)
+  lv_chk  <- .bayes_unseen_levels(object, newdata)
+  newdata <- .blank_unfitted(object, newdata, lv_chk$bad)
+  if (any(lv_chk$unseen)) {
+    .warn_classed(
+      "spatialkit_new_levels",
+      paste0("%s: %d of %d row(s) of %s carry a ",
+             "level the model was not fitted with (%s). Their predictions ",
+             "are NA; the other %d row(s) are predicted as usual."),
+      caller, sum(lv_chk$unseen), n_orig, what,
+      paste(lv_chk$named, collapse = "; "), n_orig - sum(lv_chk$unseen))
+  }
+
+  # Sentinel row ID: after prep_model_data()'s single-pass cleaning (which also
+  # coerces non-POINT geometry, MULTIPOINT included, so st_coordinates() in
+  # .prepare_brms_pred_df() stays one row per observation) we can derive
+  # exactly which original rows survived -- no duplicated filtering logic.
+  newdata$..orig_row_id.. <- seq_len(n_orig)
+  newdata <- prep_model_data(
+    newdata, object$response_var, object$predictor_vars,
+    pointize = "auto", require_response = FALSE
+  )
+  kept <- seq_len(n_orig) %in% newdata$..orig_row_id..
+  newdata$..orig_row_id.. <- NULL
+  list(data = newdata, kept = kept)
+}
+
+
 #' Hold the GP boundary at the value the model was fitted with
 #'
 #' brms 2.17 to 2.22 store \code{Xgp}, \code{dmax} and \code{cmeans} in a fit's
@@ -1837,6 +1927,7 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
 #' @param object A \code{bayesian_fit}.
 #' @param pred_df The prediction data.frame from
 #'   \code{.prepare_brms_pred_df()}.
+#' @param caller,what Method name and name of the data, for the log line.
 #' @return A list with \code{df} (possibly with rows appended), \code{n_pad}
 #'   (how many were appended, to be dropped from the draw matrix),
 #'   \code{c_scale} (the factor for the gp() term's \code{c}; 1 when the rows
@@ -1844,7 +1935,9 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
 #'   \code{beyond} (logical, one per row of \code{pred_df}).
 #' @keywords internal
 #' @noRd
-.pin_gp_boundary_rows <- function(object, pred_df) {
+.pin_gp_boundary_rows <- function(object, pred_df,
+                                  caller = "predict.bayesian_fit()",
+                                  what = "`newdata`") {
   none <- list(df = pred_df, n_pad = 0L, c_scale = 1,
                beyond = rep(FALSE, nrow(pred_df)))
   rng <- object$info$gp_xy_range
@@ -1864,9 +1957,9 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
   if (any(is.finite(c(ox, oy))) &&
       (ox[1L] < xr[1L] || ox[2L] > xr[2L] ||
        oy[1L] < yr[1L] || oy[2L] > yr[2L]))
-    .log_info(paste0("predict.bayesian_fit(): `newdata` reaches outside the ",
+    .log_info(paste0("%s: %s reaches outside the ",
                      "training coordinate envelope; those predictions are ",
-                     "extrapolation."))
+                     "extrapolation."), caller, what)
 
   pad <- pred_df[c(1L, 1L), , drop = FALSE]
   pad[["..x"]] <- xr
@@ -1957,6 +2050,62 @@ predict.gwr_fit <- function(object, newdata = NULL, se.fit = FALSE, ...) {
 }
 
 
+#' Draw from the posterior with the GP boundary held at the fitted one
+#'
+#' The one path from a prediction data.frame to draws, for \code{predict()}
+#' and for \code{fitted()} on a copy given other data.  The two padding rows
+#' and, on brms < 2.23.0, the rescaled gp(c = ) hold the boundary (see
+#' \code{.pin_gp_boundary_rows()}), and the padding columns are dropped again
+#' immediately.  brms >= 2.23.0 reuses the fitted boundary itself.
+#'
+#' @param object A \code{bayesian_fit}.
+#' @param pred_df The data.frame from \code{.prepare_brms_pred_df()}.
+#' @param draw_fn \code{brms::posterior_epred} or
+#'   \code{brms::posterior_predict}.
+#' @param caller,what Method name and name of the data, for the messages.
+#' @return What \code{draw_fn} returned, one column per row of
+#'   \code{pred_df}, \code{NA} in the columns of rows beyond the boundary; a
+#'   \code{try-error} when the draw failed.
+#' @keywords internal
+#' @noRd
+.draw_gp_held <- function(object, pred_df, draw_fn, caller, what) {
+  model_obj <- object$engine
+  pinned <- .pin_gp_boundary_rows(object, pred_df, caller, what)
+  if (pinned$c_scale < 1 && utils::packageVersion("brms") < "2.23.0") {
+    held <- .scale_gp_c(model_obj, pinned$c_scale)
+    if (is.null(held))
+      .warn_and_log(paste0("%s: %s widens the GP boundary and the engine's ",
+                           "formula has no gp(c = ) term to hold it with, so ",
+                           "these predictions depend on which rows share the ",
+                           "call."), caller, what)
+    else model_obj <- held
+  }
+  beyond <- which(pinned$beyond)
+  if (length(beyond))
+    .warn_and_log(paste0("%s: %d of %d row(s) of %s ",
+                         "lie beyond the GP boundary the model was fitted with ",
+                         "(further than L = %.3g scaled units from the centre ",
+                         "of the training coordinates), where the approximate ",
+                         "GP means nothing; they are returned as NA."),
+                  caller, length(beyond), length(pinned$beyond), what,
+                  object$info$gp_c * object$info$gp_S)
+  draw_mat <- try(draw_fn(model_obj, newdata = pinned$df), silent = TRUE)
+  if (is.matrix(draw_mat) && pinned$n_pad > 0L &&
+      ncol(draw_mat) == nrow(pinned$df))
+    draw_mat <- draw_mat[, seq_len(ncol(draw_mat) - pinned$n_pad), drop = FALSE]
+  # An ordinal or categorical epred is a draws x rows x categories array; the
+  # padding rows are dropped from it too, so the caller's message counts the
+  # user's rows (it said "150 x 7 x 3" for five).
+  if (is.array(draw_mat) && length(dim(draw_mat)) == 3L && pinned$n_pad > 0L &&
+      dim(draw_mat)[2L] == nrow(pinned$df))
+    draw_mat <- draw_mat[, seq_len(dim(draw_mat)[2L] - pinned$n_pad), ,
+                         drop = FALSE]
+  if (is.matrix(draw_mat) && ncol(draw_mat) == length(pinned$beyond))
+    draw_mat[, beyond] <- NA_real_
+  draw_mat
+}
+
+
 #' Refuse a per-category posterior_epred() with a message that says why
 #'
 #' For an ordinal or categorical family \code{brms::posterior_epred()} returns
@@ -2020,7 +2169,7 @@ predict.bayesian_fit <- function(object, newdata = NULL,
   # ---- Early validation: the shared newdata contract ----
   # Done BEFORE the brms availability check: this is a structural check on
   # newdata that needs no backend, and it gives the most informative error.
-  .check_predict_newdata(newdata, object, "predict.bayesian_fit")
+  newdata <- .check_predict_newdata(newdata, object, "predict.bayesian_fit")
 
   if (!requireNamespace("brms", quietly = TRUE))
     stop("predict.bayesian_fit(): package 'brms' is required.", call. = FALSE)
@@ -2062,38 +2211,12 @@ predict.bayesian_fit <- function(object, newdata = NULL,
   newdata      <- .replay_crs_assumption(newdata, object$data_sf, "predict.bayesian_fit")
   newdata      <- ensure_projected(newdata, target_crs = .crs_or_null(training_crs))
 
-  # ---- Levels the model was not fitted with ----
-  # One such row used to turn every prediction of the call into NA, with a
-  # log line and no R condition: brms refuses the whole newdata, and the
-  # failed draw was returned as all NA.  The rows are set aside here, the
-  # rest are predicted, and one warning says which levels and how many rows.
-  # Setting the value to NA lets the row cleaning below drop them, so they
-  # come back NA through the same path as any incomplete row.  They must not
-  # reach brms as NA: it predicts the reference level for an NA factor value
-  # (1.07 where the row's own level gave 3.11).
-  lv_chk <- .bayes_unseen_levels(object, newdata)
-  if (any(lv_chk$unseen)) {
-    for (cn in names(lv_chk$bad)) newdata[[cn]][lv_chk$bad[[cn]]] <- NA
-    .warn_classed(
-      "spatialkit_new_levels",
-      paste0("predict.bayesian_fit(): %d of %d row(s) of `newdata` carry a ",
-             "level the model was not fitted with (%s). Their predictions ",
-             "are NA; the other %d row(s) are predicted as usual."),
-      sum(lv_chk$unseen), n_orig, paste(lv_chk$named, collapse = "; "),
-      n_orig - sum(lv_chk$unseen))
-  }
-
-  # Sentinel row ID: after prep_model_data()'s single-pass cleaning (which also
-  # coerces non-POINT geometry, MULTIPOINT included, so st_coordinates() in
-  # .prepare_brms_pred_df() stays one row per observation) we can derive
-  # exactly which original rows survived -- no duplicated filtering logic.
-  newdata$..orig_row_id.. <- seq_len(n_orig)
-  newdata <- prep_model_data(
-    newdata, object$response_var, object$predictor_vars,
-    pointize = "auto", require_response = FALSE
-  )
-  clean_idx <- seq_len(n_orig) %in% newdata$..orig_row_id..
-  newdata$..orig_row_id.. <- NULL
+  # ---- Rows without a prediction ----
+  # Unfitted levels, missing and non-finite values: NA, never sent to brms.
+  set_aside <- .set_aside_rows(object, newdata, "predict.bayesian_fit()",
+                               "`newdata`")
+  newdata   <- set_aside$data
+  clean_idx <- set_aside$kept
 
   if (nrow(newdata) == 0L) {
     .log_warn(paste0("predict.bayesian_fit(): every row of newdata was dropped ",
@@ -2106,42 +2229,11 @@ predict.bayesian_fit <- function(object, newdata = NULL,
   # Build prediction data.frame with scaled coordinates & standardised predictors
   pred_df <- .prepare_brms_pred_df(object, newdata)
 
-  # Draw from posterior.  The two padding rows and, on brms < 2.23.0, the
-  # rescaled gp(c = ) hold the GP boundary at the one the model was fitted
-  # with -- see .pin_gp_boundary_rows() -- and the padding columns are dropped
-  # again immediately.  brms >= 2.23.0 reuses the fitted boundary itself.
-  pinned <- .pin_gp_boundary_rows(object, pred_df)
-  if (pinned$c_scale < 1 && utils::packageVersion("brms") < "2.23.0") {
-    held <- .scale_gp_c(model_obj, pinned$c_scale)
-    if (is.null(held))
-      .warn_and_log(paste0("predict.bayesian_fit(): `newdata` widens the GP ",
-                           "boundary and the engine's formula has no gp(c = ) ",
-                           "term to hold it with, so these predictions depend ",
-                           "on which rows share the call."))
-    else model_obj <- held
-  }
-  if (any(pinned$beyond))
-    .warn_and_log(paste0("predict.bayesian_fit(): %d of %d row(s) of `newdata` ",
-                         "lie beyond the GP boundary the model was fitted with ",
-                         "(further than L = %.3g scaled units from the centre ",
-                         "of the training coordinates), where the approximate ",
-                         "GP means nothing; they are returned as NA."),
-                  sum(pinned$beyond), length(pinned$beyond),
-                  object$info$gp_c * object$info$gp_S)
-  draw_fn <- if (type == "epred") brms::posterior_epred else brms::posterior_predict
-  draw_mat <- try(draw_fn(model_obj, newdata = pinned$df), silent = TRUE)
-  if (is.matrix(draw_mat) && pinned$n_pad > 0L &&
-      ncol(draw_mat) == nrow(pinned$df))
-    draw_mat <- draw_mat[, seq_len(ncol(draw_mat) - pinned$n_pad), drop = FALSE]
-  # An ordinal or categorical epred is a draws x rows x categories array; the
-  # padding rows are dropped from it too, so the message below counts the
-  # caller's rows (it said "150 x 7 x 3" for five).
-  if (is.array(draw_mat) && length(dim(draw_mat)) == 3L && pinned$n_pad > 0L &&
-      dim(draw_mat)[2L] == nrow(pinned$df))
-    draw_mat <- draw_mat[, seq_len(dim(draw_mat)[2L] - pinned$n_pad), ,
-                         drop = FALSE]
-  if (is.matrix(draw_mat) && ncol(draw_mat) == length(pinned$beyond))
-    draw_mat[, pinned$beyond] <- NA_real_
+  # Draw from the posterior, with the GP boundary held at the fitted one.
+  draw_mat <- .draw_gp_held(
+    object, pred_df,
+    if (type == "epred") brms::posterior_epred else brms::posterior_predict,
+    "predict.bayesian_fit()", "`newdata`")
 
   # Not a failed draw: an ordinal or categorical family's epred.  Raised, not
   # returned as NA, because no retry will produce one number per row.  The
@@ -2234,7 +2326,14 @@ predict.bayesian_fit <- function(object, newdata = NULL,
 #'
 #' The entry records the \code{n} and a digest of the training data it was
 #' computed from, and is recomputed when either differs, so a copy given
-#' other data does not read the original's values.  It is also tied to the
+#' other data does not read the original's values.  For such a copy the GP
+#' boundary is held at the one the model was fitted with, as \code{predict()}
+#' holds it for \code{newdata}: a row beyond it is \code{NA}, with a warning
+#' when the values are computed (see "Bayesian GP boundary" in
+#' \link{spatial_fit-predict}).  So is a row with a level the model was not
+#' fitted with, with a warning of class \code{spatialkit_new_levels}, and,
+#' without one, a row with a missing or non-finite predictor or no location.
+#' The entry is also tied to the
 #' sampling run: a refit or \code{update()} of the \code{brmsfit} recomputes.
 #' A \code{brmsfit} edited in place is what \code{\link{clear_fitted_cache}()}
 #' is for.  A copy made with \code{fit2 <- fit} shares the environment, so
@@ -2248,10 +2347,12 @@ predict.bayesian_fit <- function(object, newdata = NULL,
 #'   \code{bayesian_fit}.
 #' @param ... Not used.
 #' @return A numeric vector of length \code{object$n}.  For a GWR, \code{NA}
-#'   where the values cannot be read from the engine.  For a Bayesian GP, a
-#'   posterior that cannot be drawn is an error, as is a family with a
-#'   probability per response category (ordinal, categorical), which has no
-#'   single fitted value per row.
+#'   where the values cannot be read from the engine.  For a Bayesian GP,
+#'   \code{NA} for a row that \code{predict()} would return as \code{NA}
+#'   (beyond the fitted GP boundary, an unfitted level, an incomplete row),
+#'   which only a copy given other data can hold; a posterior that cannot be
+#'   drawn is an error, as is a family with a probability per response category
+#'   (ordinal, categorical), which has no single fitted value per row.
 #' @seealso \code{\link{residuals}()} on the same fits
 #'   (\link{spatial_fit-residuals}), and \code{\link{model_metrics}()}.
 #' @family fit methods
@@ -2323,9 +2424,31 @@ fitted.bayesian_fit <- function(object, ...) {
     stop("fitted.bayesian_fit(): package 'brms' is required.", call. = FALSE)
 
   model_obj <- object$engine
-  pred_df   <- .prepare_brms_pred_df(object, object$data_sf)
 
-  draws <- try(brms::posterior_epred(model_obj, newdata = pred_df), silent = TRUE)
+  # A copy given other data can hold rows with no prediction, as newdata can;
+  # brms gave one with an unfitted or missing level the reference level's
+  # value.  The fit's own rows are all kept, and are read as they stand: they
+  # are in the fit's CRS, or in the plane it was fitted in when they have none.
+  dat  <- object$data_sf
+  if (is.na(sf::st_crs(dat))) attr(dat, "crs_assumed") <- "none"
+  kept <- .set_aside_rows(object, dat, "fitted.bayesian_fit()",
+                          "the fit's `data_sf`")$kept
+  if (!any(kept) && length(kept) == object$n) return(rep(NA_real_, object$n))
+  pred_df <- .prepare_brms_pred_df(
+    object, if (all(kept)) object$data_sf else object$data_sf[kept, ])
+
+  # Rows that span exactly the training coordinates, as the fit's own do,
+  # rebuild the fitted GP boundary without help.  A copy given other data does
+  # not on brms < 2.23.0, which moved every value by up to 2 SD of the
+  # response, so its boundary is held as predict() holds it for newdata.
+  rng  <- object$info$gp_xy_range
+  same <- !is.null(rng) && identical(range(pred_df[["..x"]]), rng$x) &&
+          identical(range(pred_df[["..y"]]), rng$y)
+  draws <- if (same)
+    try(brms::posterior_epred(model_obj, newdata = pred_df), silent = TRUE)
+  else
+    .draw_gp_held(object, pred_df, brms::posterior_epred,
+                  "fitted.bayesian_fit()", "the fit's `data_sf`")
   # An error here is an error: a posterior that cannot be drawn used to come
   # back as all-NA fitted values with nothing said, and summary() and
   # model_metrics() then reported n = 0 as though the data were missing.
@@ -2343,15 +2466,18 @@ fitted.bayesian_fit <- function(object, ...) {
                                         "predicted categories, or ",
                                         "brms::posterior_epred(<fit>$engine) ",
                                         "for the probabilities."))
-  if (!is.matrix(draws) || ncol(draws) != object$n)
+  n_draw <- object$n - sum(!kept)
+  if (!is.matrix(draws) || ncol(draws) != n_draw)
     stop(sprintf(paste0("fitted.bayesian_fit(): brms::posterior_epred() returned ",
                         "%s where a draws x %d matrix was expected."),
                  if (is.matrix(draws)) paste(dim(draws), collapse = " x ")
-                 else class(draws)[1L], object$n), call. = FALSE)
+                 else class(draws)[1L], n_draw), call. = FALSE)
 
   # In the response's units where it was handed to brms less a centre or
   # divided by a scale ($info$response_scaling).
-  fitted_vals <- .bayes_unscale(colMeans(draws), object$info$response_scaling)
+  fitted_vals <- .expand_predictions(
+    .bayes_unscale(colMeans(draws), object$info$response_scaling),
+    kept, length(kept))
 
   # Store in cache for subsequent calls, stamped so a copy carrying different
   # data cannot read it back.  A wrong-length result is never cached.
@@ -2767,7 +2893,8 @@ coef.bayesian_fit <- function(object, ...) {
 #' @param newdata Whatever the caller passed.
 #' @param object The \code{spatial_fit}.
 #' @param caller The method name for the message.
-#' @return \code{newdata}, invisibly.
+#' @return \code{newdata}, with its predictors of class \code{integer64} as
+#'   doubles (\code{.int64_to_double()}).
 #' @keywords internal
 #' @noRd
 .check_predict_newdata <- function(newdata, object, caller) {
@@ -2788,6 +2915,7 @@ coef.bayesian_fit <- function(object, ...) {
   if (length(miss))
     stop(caller, "(): `newdata` is missing predictor column(s) ",
          paste(sQuote(miss), collapse = ", "), ".", call. = FALSE)
+  newdata <- .int64_to_double(newdata, pv)
   # Type agreement with the training data.  A CSV round-trip that turned a
   # numeric predictor into character must be named, not silently coerced or
   # passed on to a backend that fails for its own reasons.
@@ -2832,7 +2960,7 @@ coef.bayesian_fit <- function(object, ...) {
              call. = FALSE)
     }
   }
-  invisible(newdata)
+  newdata
 }
 
 

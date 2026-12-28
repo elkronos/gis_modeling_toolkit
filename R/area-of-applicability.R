@@ -107,6 +107,8 @@
                    side[[2L]], paste(sQuote(missing_v), collapse = ", ")),
            call. = FALSE)
   }
+  tr <- .int64_to_double(tr, vars)
+  nw <- .int64_to_double(nw, vars)
   is_cat   <- vapply(tr[, vars, drop = FALSE], .aoa_is_categorical, logical(1))
   cat_vars <- vars[is_cat]
   num_vars <- vars[!is_cat]
@@ -259,9 +261,11 @@
 #' @param arg The argument of \code{area_of_applicability()} it is, with its
 #'   backquotes, which a refusal to reduce a feature to a point names
 #'   (\code{.pointize_auto()}).
+#' @param beside For \code{newdata}, the training data as given
+#'   (\code{.pointize_auto()}).
 #' @keywords internal
 #' @noRd
-.aoa_add_coords <- function(data_sf, arg) {
+.aoa_add_coords <- function(data_sf, arg, beside = NULL) {
   # st_coordinates() returns one row per VERTEX, so a POLYGON or MULTIPOINT
   # layer -- this package's own create_grid_polygons() output, say -- produced
   # a longer vector than the data frame has rows and the assignment below died
@@ -281,7 +285,8 @@
   if (inherits(data_sf, "sf") &&
       !all(sf::st_geometry_type(data_sf, by_geometry = TRUE) == "POINT"))
     data_sf <- .xy_if_mixed(.pointize_auto(
-      .empty_unlocated(.xy_if_mixed_or_m(data_sf)), "area_of_applicability", arg))
+      .empty_unlocated(.xy_if_mixed_or_m(data_sf)), "area_of_applicability", arg,
+      beside = beside))
   # Points held in a column of the general class sfc_GEOMETRY are read from
   # a copy in sfc_POINT (.typed_points()): sf::st_coordinates() refuses that
   # class.  The layer keeps its own column, as `newdata` does in `aoa` when
@@ -725,9 +730,9 @@
          "ensure_projected(), or pass coords = \"no\".", call. = FALSE)
   # A feature whose centroid cannot be taken is refused in this function's
   # words, naming its argument (.pointize_auto()).
-  xy <- function(x, arg) {
+  xy <- function(x, arg, beside = NULL) {
     if (!all(sf::st_geometry_type(x, by_geometry = TRUE) == "POINT"))
-      x <- .xy_if_mixed(.pointize_auto(x, "area_of_applicability", arg))
+      x <- .xy_if_mixed(.pointize_auto(x, "area_of_applicability", arg, beside = beside))
     crd <- sf::st_coordinates(x)
     if (ncol(crd) < 2L || nrow(crd) != nrow(x))
       stop("area_of_applicability(): could not extract one X/Y coordinate ",
@@ -740,7 +745,8 @@
     m
   }
   # The unit the distances are in: that of the CRS both layers were read in.
-  list(train = xy(train_sf, "`train_sf`"), new = xy(newdata, "`newdata`"),
+  list(train = xy(train_sf, "`train_sf`"),
+       new = xy(newdata, "`newdata`", beside = train_sf),
        unit = .crs_unit_label(sf::st_crs(train_sf)))
 }
 
@@ -1536,7 +1542,11 @@
 #'       object the computation ran on: \code{newdata} after pointizing, CRS
 #'       reconciliation and the addition of the \code{"..x"} and \code{"..y"}
 #'       columns. In every other case it is \code{newdata} as passed, also
-#'       when location has an index of its own. A row whose predictors are
+#'       when location has an index of its own. Columns named \code{DI},
+#'       \code{DI_location} or \code{AOA} in \code{newdata} (an earlier
+#'       result, say) are replaced or removed; when one is a predictor of the
+#'       model, a warning of class \code{spatialkit_predictor_replaced} says
+#'       so. A row whose predictors are
 #'       not all finite gets \code{NA} in \code{DI}, and a row outside the
 #'       training range of a predictor in \code{dropped_vars}, or on a level
 #'       no training row has, gets
@@ -1673,6 +1683,8 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
   if (is.null(nrow(train_sf)) || nrow(train_sf) < 2L)
     stop("area_of_applicability(): at least two training rows are needed to ",
          "define a reference distance.", call. = FALSE)
+  train_sf <- .int64_row_ids(train_sf)
+  folds    <- .int64_row_ids(folds)
 
   predictor_vars <- unique(as.character(predictor_vars))
   if (length(predictor_vars) == 0L)
@@ -1802,8 +1814,9 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
                                       what = "the training data",
                                       caller = "area_of_applicability")
     }
+    tr_given <- train_sf
     train_sf <- .aoa_add_coords(train_sf, "`train_sf`")
-    newdata  <- .aoa_add_coords(newdata, "`newdata`")
+    newdata  <- .aoa_add_coords(newdata, "`newdata`", beside = tr_given)
     predictor_vars <- unique(c(predictor_vars, "..x", "..y"))
   }
   # After the block above, so that a CRS reconciled there is not reconciled
@@ -2130,6 +2143,10 @@ area_of_applicability <- function(newdata, model = NULL, train_sf = NULL,
     )
   }
 
+  .warn_predictor_replaced("area_of_applicability", c("DI", "DI_location", "AOA"),
+                           newdata,
+                           c(model$predictor_vars, predictor_vars, cat_vars),
+                           "the `newdata` you passed")
   out <- newdata
   out$DI  <- DI
   # NULL removes the column: `newdata` can be an earlier result, whose

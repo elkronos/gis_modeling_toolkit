@@ -1479,7 +1479,9 @@
   tryCatch({
     if (is.null(crs)) crs <- sf::st_crs(x)
     if (is.na(crs) || is.na(sf::st_crs(x))) return(NA_real_)
-    g <- sf::st_geometry(x)
+    # In x and y: GEOS refuses the planar area of a polygon that carries M,
+    # so a layer of such polygons measured NA.
+    g <- .xy_if_mixed_or_m(sf::st_geometry(x))
     g <- g[!sf::st_is_empty(g)]
     if (!length(g)) return(NA_real_)
     types <- as.character(sf::st_geometry_type(g, by_geometry = TRUE))
@@ -2379,7 +2381,9 @@
 #'       already carrying `"none"` is returned as it is, without the test,
 #'       which is how a `predict()` method replays a fit's decision so that
 #'       a subset of the training rows is not judged differently from the
-#'       whole.}
+#'       whole.  An object given `target_crs` without reprojection gets no
+#'       new record: one it already carries becomes `"none"` under a
+#'       projected target and is kept under one in longitude and latitude.}
 #'   }
 #' @family data preparation
 #' @seealso [spatialkit-geometry] for how input geometry and CRSs are read.
@@ -2463,6 +2467,12 @@ ensure_projected <- function(x, target_crs = NULL, purpose = c("distance", "area
         tcrs$input %||% "unknown"
       )
       sf::st_crs(x) <- tcrs
+      # A record of an earlier call, before the layer's CRS was removed, does
+      # not hold for coordinates stamped as planar.  Under a target in
+      # longitude and latitude they are degrees, as the record says, and
+      # predict() needs it to read a few rows of them as it read them all.
+      if (!is.null(attr(x, "crs_assumed")) && !.is_longlat(tcrs))
+        attr(x, "crs_assumed") <- "none"
       return(x)
     }
     if (!identical(xcrs, tcrs)) {
@@ -2512,9 +2522,10 @@ ensure_projected <- function(x, target_crs = NULL, purpose = c("distance", "area
     }
     # Record the NEGATIVE decision as well, so a predict() on CRS-less newdata
     # replays "these are planar, leave them alone" instead of re-deciding from
-    # newdata's own bounding box.
-    if (!isTRUE(attr(x, "crs_assumed") == "EPSG:4326"))
-      attr(x, "crs_assumed") <- "none"
+    # newdata's own bounding box.  A record the layer arrived with is of an
+    # earlier call, before its CRS was removed, and is replaced: left at
+    # "EPSG:4326", it had predict() read the fit's own rows as degrees.
+    if (!isTRUE(ll$lonlat)) attr(x, "crs_assumed") <- "none"
     return(x)
   }
 
@@ -2728,6 +2739,10 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
       "harmonize_crs(): `%s` has no CRS and its coordinates do not look like lon/lat; stamping '%s' onto it WITHOUT reprojection. Verify the coordinates are already expressed in that CRS, or set it explicitly with sf::st_crs().",
       which_obj, lbl
     )
+    # A record ensure_projected() left before the layer's CRS was removed does
+    # not hold for coordinates stamped as planar here, as in that function.
+    if (!is.null(attr(x, "crs_assumed")) && !.is_longlat(sf::st_crs(to)))
+      attr(x, "crs_assumed") <- "none"
     sf::st_set_crs(x, to)
   }
 
@@ -2926,6 +2941,55 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   sf::st_zm(x, drop = TRUE, what = "ZM")
 }
 
+#' The points of a layer in one dimension
+#'
+#' For \code{coerce_to_points()}, whose points are taken type by type: from a
+#' layer XYZ throughout, a POINT kept and the midpoint of a line have a Z,
+#' and GEOS's point of a polygon, a multipoint or a collection is XY.  sf
+#' reads a layer in the dimension of its first geometry, so
+#' \code{sf::st_coordinates()} laid the values of such a column out of step.
+#' When the points with a location do not have one dimension, Z and M are
+#' dropped from all of them, with a warning of class
+#' \code{"spatialkit_zm_dropped"} that carries as \code{rows} the rows whose
+#' point held one.  An empty point holds no coordinates: it takes the
+#' dimension of the others, without a word.  Beside points that carry M it
+#' stays in XY, as \code{.xy_if_reduced_m()} reads such a row.
+#'
+#' @param pts An sfc of POINTs, or a list of them.
+#' @param crs The CRS of the points.
+#' @return An sfc of POINTs in one dimension, save for empty points beside
+#'   ones that carry M; \code{pts} itself when it is an sfc in one dimension
+#'   already.
+#' @keywords internal
+#' @noRd
+.points_one_dim <- function(pts, crs) {
+  d <- vapply(pts, function(p) class(p)[1L], character(1), USE.NAMES = FALSE)
+  if (length(unique(d)) > 1L) {
+    pts   <- lapply(seq_along(pts), function(i) pts[[i]])
+    empty <- vapply(pts, function(p) all(is.na(p[1:2])), logical(1))
+    held  <- unique(d[!empty])
+    if (length(held) == 1L && held %in% c("XYM", "XYZM"))
+      return(sf::st_sfc(pts, crs = crs))
+    to    <- if (length(held)) held[1L] else d[1L]
+    if (length(held) > 1L) {
+      to   <- "XY"
+      rows <- which(!empty & d != "XY")
+      .warn_classed("spatialkit_zm_dropped",
+                    paste0("coerce_to_points(): the points of %d of the %d ",
+                           "geometries of `x` have Z or M coordinates and those ",
+                           "of others do not (GEOS takes the points of some ",
+                           "geometry types in x and y), so Z and M are dropped ",
+                           "and the points are returned in XY. Drop them with ",
+                           "sf::st_zm() first to silence this."),
+                    length(rows), length(d), data = list(rows = rows))
+    }
+    pts[empty] <- list(sf::st_point(rep(NA_real_, nchar(to)), dim = to))
+    pts[!empty & d != to] <- lapply(pts[!empty & d != to], sf::st_zm,
+                                    drop = TRUE, what = "ZM")
+  }
+  if (inherits(pts, "sfc")) pts else sf::st_sfc(pts, crs = crs)
+}
+
 #' Fast center points of per-feature bounding boxes
 #'
 #' @param x An sf object.
@@ -2975,8 +3039,8 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   }
   multi <- c("MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION")
   idx   <- which(as.character(sf::st_geometry_type(x, by_geometry = TRUE)) %in% multi)
-  # sf::st_is_empty(), which most callers go on to, stops on points in an
-  # sfc_GEOMETRY column with sf 1.0-15.
+  # Points in an sfc_GEOMETRY column come back in sfc_POINT, whose
+  # coordinates sf::st_coordinates() and sf::st_transform() read.
   if (!length(idx)) return(.typed_points(x))
 
   # Emptiness read off the structure, without a GEOS call per part: a matrix
@@ -3078,6 +3142,138 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
   ok <- .lon_span(un) <= 180
   if (!any(ok)) return(none)
   list(rows = wide[ok], unwrapped = sf::st_sfc(un[ok]))
+}
+
+#' The frame of longitudes in which a layer across 180 lies in one piece
+#'
+#' s2 writes longitudes from -180 to 180 and reads each edge the short way
+#' round, so the box read from the coordinates of a polygon from 175 to 185
+#' runs from -175 to 175: every longitude but the polygon's.  sf draws points
+#' and lays grids in that box.  A turn about the poles changes no distance,
+#' area or great circle, so such a layer is turned to stand clear of 180
+#' (\code{.turn_lon()}), worked on there, and the result turned back
+#' (\code{.unturn_lon()}).
+#'
+#' 180 and -180 are one meridian, and s2 writes a vertex on it with either
+#' sign (a ring from 180 to 190 as 180 and -170).  So a layer is across 180,
+#' or its written box is not its extent, when a ring, its edges read the
+#' short way, passes 180; when an edge as written is wider than 180 degrees
+#' (175 to -180); when rings reach 180 from both sides (a polygon cut there),
+#' within 0.001 degrees, as Natural Earth cuts at 179.99999; or when its
+#' longitudes as written span more than 360 degrees (-170 beside 200).
+#'
+#' @param g An sfc of polygons in a geographic CRS.
+#' @param off The longitude that is turned to 0.
+#' @param given The layer as it was before its repair.
+#' @return \code{.lon_frame()}: \code{NULL} for a layer that is not across
+#'   180, or that has no width when read so (a box from -180 to 180);
+#'   otherwise a list with \code{off}, the longitude to turn to 0, 180
+#'   wherever longitude 0 is clear of the layer, and \code{NA} where the
+#'   layer leaves no longitude clear (round the globe or a pole); and
+#'   \code{width}, the degrees of longitude it spans.
+#'   \code{.turn_lon()}: the polygons of \code{g}, one per element, so two
+#'   parts cut at 180 are features that share an edge, which s2 joins.
+#'   \code{.globe_box()}: the box of a layer whose \code{off} is \code{NA}:
+#'   all longitudes, and each pole the layer holds.
+#'   \code{.unturn_lon()}: \code{g} with longitudes from -180 to 180.  Only
+#'   a polygon across 180 has vertices on both sides (179.5 to -179.5).
+#' @keywords internal
+#' @noRd
+.lon_frame <- function(g) {
+  rings <- function(s) if (is.matrix(s)) list(s[, 1L])
+                       else if (is.list(s)) unlist(lapply(unclass(s), rings), recursive = FALSE)
+  x <- unlist(lapply(unclass(sf::st_geometry(g)), rings), recursive = FALSE)
+  x <- x[vapply(x, function(v) length(v) > 1L && all(is.finite(v)), logical(1))]
+  if (!length(x)) return(NULL)
+  eps <- 1e-9
+  arc <- vapply(x, function(v) {
+    d <- diff(v)
+    k <- round(d / 360)
+    u <- v[1L] + c(0, cumsum(d - 360 * k))
+    c(min(u), max(u), abs(u[length(u)] - u[1L]) < 1, any(k != 0))
+  }, numeric(4))
+  lo <- arc[1L, ]; hi <- arc[2L, ]
+  passes <- any(ceiling((lo + eps - 180) / 360) * 360 + 180 < hi - eps)
+  at_180 <- function(v) any(abs(v %% 360 - 180) <= 1e-3 + eps)
+  cut    <- at_180(hi) && at_180(lo)
+  long   <- any(arc[4L, ] == 1) || diff(range(unlist(x))) > 360 + eps
+  # A ring that does not come back to its own longitude goes round a pole.
+  round  <- any(arc[3L, ] == 0)
+  if (!passes && !cut && !long && !round) return(NULL)
+  none <- list(off = NA_real_, width = 360)
+  if (round || any(hi - lo >= 360)) return(none)
+  # The longitudes no ring covers, read on the circle from the start of the
+  # first arc.
+  from <- lo %% 360
+  o    <- order(from)
+  from <- from[o]
+  to   <- cummax(from + (hi - lo)[o])
+  # An arc that runs past the start covers the first ones too.
+  to   <- pmax(to, max(to) - 360)
+  gap  <- c(from[-1L], from[1L] + 360) - to
+  k    <- which.max(gap)
+  if (gap[k] <= 1e-6) return(none)
+  width <- 360 - gap[k]
+  if (width <= eps) return(NULL)
+  clear0 <- any(vapply(c(0, 360, 720), function(z)
+    any(z > to + eps & z < c(from[-1L], from[1L] + 360) - eps), logical(1)))
+  list(off = if (clear0) 180 else (to[k] + gap[k] / 2 + 180) %% 360, width = width)
+}
+
+.turn_lon <- function(g, off) {
+  g <- suppressWarnings(sf::st_cast(
+    sf::st_collection_extract(sf::st_geometry(g), "POLYGON", warn = FALSE), "POLYGON"))
+  turn <- function(s) {
+    if (is.list(s)) return(structure(lapply(unclass(s), turn), class = class(s)))
+    d <- s[, 1L] - off
+    s[, 1L] <- d - 360 * floor((d + 180) / 360)
+    s
+  }
+  sf::st_sfc(lapply(unclass(g), turn), crs = sf::st_crs(g))
+}
+
+.globe_box <- function(g, given = g) {
+  bb  <- sf::st_bbox(g)
+  bb[c("xmin", "xmax")] <- c(-180, 180)
+  # s2 leaves out the vertices at a pole the polygons hold.  A band given from
+  # -180 to 180 holds none as written, but s2 reads it as the ground beyond
+  # it, so a pole counts when a ring as given goes round it or reaches it.
+  xy <- function(s) if (is.matrix(s)) list(s[, 1:2, drop = FALSE])
+                    else if (is.list(s)) unlist(lapply(unclass(s), xy), recursive = FALSE)
+  rings <- unlist(lapply(unclass(sf::st_geometry(given)), xy), recursive = FALSE)
+  goes_round <- any(vapply(rings, function(r) {
+    d <- diff(r[, 1L])
+    isTRUE(abs(sum(d - 360 * round(d / 360))) >= 1)
+  }, logical(1)))
+  lat <- unlist(lapply(rings, function(r) r[, 2L]))
+  at <- sf::st_sfc(sf::st_point(c(0, -90)), sf::st_point(c(0, 90)), crs = sf::st_crs(g))
+  pole <- lengths(suppressMessages(sf::st_intersects(at, sf::st_geometry(g)))) > 0L
+  if (pole[1L] && (goes_round || any(lat <= -90 + 1e-9, na.rm = TRUE))) bb[["ymin"]] <- -90
+  if (pole[2L] && (goes_round || any(lat >= 90 - 1e-9, na.rm = TRUE))) bb[["ymax"]] <- 90
+  bb
+}
+
+.unturn_lon <- function(g, off) {
+  back <- function(s) {
+    if (inherits(s, c("MULTIPOLYGON", "GEOMETRYCOLLECTION")))
+      return(structure(lapply(unclass(s), function(p)
+        if (inherits(p, "sfg")) back(p) else unclass(back(sf::st_polygon(p)))),
+        class = class(s)))
+    if (!length(s)) return(s)
+    # On its own side of 180 when it lies wholly there; vertex by vertex
+    # otherwise.
+    lon <- function(m) if (is.matrix(m)) m[, 1L] else m[1L]
+    r <- range(if (is.list(s)) lapply(s, lon) else lon(s)) + off
+    k <- 360 * round(sum(r) / 720)
+    wrap <- function(m) {
+      v <- lon(m) + off - k
+      v <- ifelse(v > 180, v - 360, ifelse(v < -180, v + 360, v))
+      if (is.matrix(m)) m[, 1L] <- v else m[1L] <- v
+      m
+    }
+    if (is.list(s)) structure(lapply(unclass(s), wrap), class = class(s)) else wrap(s)
+  }
+  sf::st_sfc(lapply(unclass(sf::st_geometry(g)), back), crs = sf::st_crs(g))
 }
 
 #' Warn that rows of a layer without a CRS were read as EPSG:4326 across 180
@@ -3318,6 +3514,13 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #' whose only geometries of another dimension than the first are empty and
 #' not points.
 #'
+#' The points of one layer have one dimension, with one exception, for M,
+#' given at the end of this section.  In a layer XYZ
+#' throughout, a POINT kept under `"auto"` and the midpoint of a line have a
+#' Z, and the points of polygons, multipoints and collections are XY.  When
+#' `x` gives points of both kinds, they all come back in XY, with a warning
+#' of the same class whose `rows` are the rows whose point had a Z.
+#'
 #' GEOS does not read M coordinates.  When the mode reduces a geometry that
 #' carries M (XYM or XYZM) to a point (any such geometry under
 #' `"centroid"`, `"point_on_surface"` and `"line_midpoint"`, any that is
@@ -3328,6 +3531,13 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #' POINT layer that carries M is returned as it is under `"auto"`.  Mode
 #' `"bbox_center"` reads the box of each geometry and gives XY points for
 #' any layer, with no warning about Z or M.
+#'
+#' The exception: under `"auto"`, POINT rows that carry M keep it beside an
+#' empty geometry of another type, whose point is an empty one in XY.  The
+#' points of such a layer mix dimensions, without a warning, so
+#' `sf::st_coordinates()` and `sf::st_distance()` can misread them and
+#' `sf::st_transform()` can stop.  Pass `sf::st_zm(x)`, or leave the empty
+#' rows out, before using the points.
 #'
 #' @section Errors:
 #' Each of these is an error of class `spatialkit_features_degenerate` that
@@ -3376,7 +3586,9 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #'   projection reads them as EPSG:4326 (with a warning), and the midpoints
 #'   returned are geodesic ones brought back to the input's numbers, not
 #'   planar midpoints.  Set the CRS, or pass `tmp_project = FALSE`, for
-#'   planar data.
+#'   planar data.  The test reads all of `x`, and is not run on a layer whose
+#'   `crs_assumed` attribute is `"none"` (see [ensure_projected()]), which
+#'   is read as planar in every mode.
 #' @return An sf object with its geometry reduced to POINTs, row for row
 #'   with `x`; an empty input geometry gives an empty POINT.
 #' @family data preparation
@@ -3424,8 +3636,18 @@ coerce_to_points <- function(
 
   # A layer without a CRS is read as degrees across longitude 180 only when
   # the test ensure_projected() applies takes it for lon/lat; the test is
-  # run only when some row spans more than 180 units (.across_180()).
-  assume_ll <- if (is.na(crs)) function() isTRUE(.looks_like_lonlat(x)$lonlat)
+  # run only when some row spans more than 180 units (.across_180()) or a
+  # line is projected for its midpoint, and once: every step reads the one
+  # answer for the whole layer.  A layer ensure_projected() or a predict()
+  # method marked "none" is not in degrees, as ensure_projected() reads it:
+  # a few rows of a planar layer, tested alone, were read as degrees.
+  layer_ll  <- NULL
+  planar    <- identical(attr(x, "crs_assumed"), "none")
+  assume_ll <- if (is.na(crs)) function() {
+    if (planar) return(FALSE)
+    if (is.null(layer_ll)) layer_ll <<- .looks_like_lonlat(x)
+    isTRUE(layer_ll$lonlat)
+  }
 
   # -- bbox_center ---
   # Read geometry by geometry, so a layer that mixes dimensions gives the
@@ -3605,7 +3827,7 @@ coerce_to_points <- function(
   if (mode == "point_on_surface") {
     # Empty parts dropped first: GEOS segfaults on an empty line inside a
     # non-empty feature (see .drop_empty_parts()).
-    return(sf::st_set_geometry(x, surface_of(g, seq_along(g))))
+    return(sf::st_set_geometry(x, .points_one_dim(surface_of(g, seq_along(g)), crs)))
   }
 
   is_ll <- .is_longlat(x)
@@ -3638,7 +3860,28 @@ coerce_to_points <- function(
   # caught.  LINESTRING (0 0, 180 0) in UTM zone 46 ended the R session.
   # ensure_projected()'s warning about such rows would name the rows of this
   # subset, so it is not given; the refusal names them.
+  # Whether lines without a CRS are in degrees is what the test says of the
+  # whole layer.  ensure_projected() tests what it is handed, the rows of one
+  # line type: a short line beside a point at (1000, 1000) was read as
+  # degrees on its own, and its midpoint lay off the middle of the line.
   projected_lines <- function(lines_sf, rows) {
+    assumed <- NULL
+    if (is.na(sf::st_crs(lines_sf)) &&
+        !identical(assume_ll(), isTRUE(.looks_like_lonlat(lines_sf)$lonlat))) {
+      if (assume_ll()) {
+        bb <- layer_ll$bb
+        .warn_and_log(
+          paste0("coerce_to_points(): `x` has no CRS and its coordinates look like ",
+                 "lon/lat (xmin=%.2f, xmax=%.2f, ymin=%.2f, ymax=%.2f), so its lines ",
+                 "are read as EPSG:4326. Set the CRS of `x` explicitly to say how to ",
+                 "read it."),
+          bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]])
+        sf::st_crs(lines_sf) <- 4326
+        assumed <- "EPSG:4326"
+      } else {
+        attr(lines_sf, "crs_assumed") <- "none"
+      }
+    }
     done <- .answer_for_classed("spatialkit_rows_unplaced")
     proj <- tryCatch(ensure_projected(lines_sf), finally = done())
     bad  <- .rows_unplaced(lines_sf, proj)
@@ -3647,6 +3890,8 @@ coerce_to_points <- function(
         rows[bad], length(g), "coerce_to_points", "`x`", .fold_crs_label(proj),
         paste0("Pass mode = \"centroid\", or tmp_project = FALSE, which take the ",
                "point in longitude and latitude, without the projection."))
+    # What .back_to_input_crs() reads to return to degrees.
+    if (!is.null(assumed)) attr(proj, "crs_assumed") <- assumed
     proj
   }
 
@@ -3817,7 +4062,7 @@ coerce_to_points <- function(
       ctr <- centroids_of(g[idx_other], idx_other)
       out[idx_other] <- as.list(ctr)
     }
-    return(sf::st_set_geometry(x, sf::st_sfc(out, crs = crs)))
+    return(sf::st_set_geometry(x, .points_one_dim(out, crs)))
   }
 
   # ---- mode == "auto" ----
@@ -3894,5 +4139,5 @@ coerce_to_points <- function(
     out[idx_other] <- as.list(ctr)
   }
 
-  sf::st_set_geometry(x, sf::st_sfc(out, crs = crs))
+  sf::st_set_geometry(x, .points_one_dim(out, crs))
 }

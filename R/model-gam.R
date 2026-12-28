@@ -119,18 +119,29 @@
 }
 
 
-#' The response as the numbers mgcv is given, or an error that names it
+#' Stop on a response of a type the family cannot model
 #' @keywords internal
 #' @noRd
-.gam_response <- function(y, response_var, family) {
-  if (is.logical(y) && !identical(family$family, "gaussian"))
-    y <- as.numeric(y)
-  if (!is.numeric(y))
+.gam_check_response_type <- function(y, response_var, family) {
+  if (!is.numeric(y) &&
+      !(is.logical(y) && !identical(family$family, "gaussian")))
     stop(sprintf(paste0("fit_gam_model(): response '%s' is %s, which the %s ",
                         "family cannot model. Code a two-level outcome as 0/1 ",
                         "and use family = \"binomial\"; for more categories ",
                         "use fit_bayesian_spatial_model()."),
                  response_var, class(y)[1L], family$family[1L]), call. = FALSE)
+}
+
+
+#' The response as the numbers mgcv is given, or an error that names it
+#'
+#' @param y The response of the prepared rows: the values are checked, and a
+#'   row the preparation drops has no say in them.
+#' @keywords internal
+#' @noRd
+.gam_response <- function(y, response_var, family) {
+  .gam_check_response_type(y, response_var, family)
+  if (is.logical(y)) y <- as.numeric(y)
   # mgcv::betar() moves such values to the bound and fits those.
   if (startsWith(family$family[1L], "Beta regression") &&
       any(y < 0 | y > 1, na.rm = TRUE))
@@ -162,6 +173,12 @@
 #' become numbers, and the coordinates are taken about the training centre
 #' in units of one common scale, so distances keep their proportions.
 #'
+#' A factor from \code{addNA()} or \code{factor(exclude = NULL)} has NA among
+#' its levels.  The row cleaning counts such a row as complete, and rebuilding
+#' the factor made it missing: mgcv dropped the row, and \code{fitted()} was
+#' shorter than the data.  mgcv's \code{predict()} rebuilds factors the same
+#' way, so the level is given a name here, "NA" unless another level has it.
+#'
 #' @param data_sf Prepared POINT layer.
 #' @param predictor_vars Character vector.
 #' @param xy List with \code{centre} (two numbers) and \code{scale}.
@@ -174,9 +191,18 @@
   df <- as.data.frame(sf::st_drop_geometry(data_sf))[, predictor_vars, drop = FALSE]
   for (cn in predictor_vars) {
     lv <- levels[[cn]]
-    df[[cn]] <- if (is.null(lv)) as.numeric(df[[cn]])
-                else factor(as.character(df[[cn]]), levels = lv$levels,
-                            ordered = isTRUE(lv$ordered))
+    if (is.null(lv)) {
+      df[[cn]] <- as.numeric(df[[cn]])
+      next
+    }
+    val <- as.character(df[[cn]])
+    na  <- is.na(lv$levels)
+    if (any(na)) {
+      nm <- make.unique(c(lv$levels[!na], "NA"))[length(na)]
+      lv$levels[na]   <- nm
+      val[is.na(val)] <- nm
+    }
+    df[[cn]] <- factor(val, levels = lv$levels, ordered = isTRUE(lv$ordered))
   }
   for (cn in names(centres)) df[[cn]] <- df[[cn]] - centres[[cn]]
   crd <- sf::st_coordinates(data_sf)
@@ -226,7 +252,9 @@
 #' The link of the expected response is the sum of an intercept, the
 #' predictors and a thin plate regression spline over the coordinates,
 #' \code{s(..x, ..y)}.  Predictors enter linearly unless named in
-#' \code{smooth_vars}; factors enter as contrasts.  How smooth the surface is
+#' \code{smooth_vars}; factors enter as contrasts.  An NA that is a level of
+#' its factor (\code{addNA()}) is fitted as a level like the others; a row with
+#' any other missing value is dropped.  How smooth the surface is
 #' is estimated from the data by (fast) REML (Wood 2011).  The coordinates are
 #' centred and divided by one common scale before fitting.
 #'
@@ -362,12 +390,13 @@ fit_gam_model <- function(data_sf, response_var, predictor_vars,
       stop("fit_gam_model(): `spatial_k` must be a whole number.", call. = FALSE)
   }
 
-  # Before the preparation, which would report the type less usefully.
+  # Before the preparation, which would report the type less usefully.  The
+  # values are checked after it, on the rows it keeps.
   if (response_var[1L] %in% names(data_sf)) {
     y0 <- sf::st_drop_geometry(data_sf)[[response_var[1L]]]
     # prep_model_data() says what to do with a `units` column.
     if (!is.null(y0) && !inherits(y0, "units") && !all(is.na(y0)))
-      .gam_response(y0[!is.na(y0)], response_var, family)
+      .gam_check_response_type(y0, response_var, family)
   }
   dat <- if (isTRUE(.already_prepped)) data_sf else
     prep_model_data(data_sf = data_sf, response_var = response_var,
@@ -583,7 +612,7 @@ predict.gam_fit <- function(object, newdata = NULL,
     if (type == "response" && !se.fit) return(fitted(object))
     newdata <- object$data_sf
   }
-  .check_predict_newdata(newdata, object, "predict.gam_fit")
+  newdata <- .check_predict_newdata(newdata, object, "predict.gam_fit")
 
   # The steps of predict.bayesian_fit(), for the reasons given there: the
   # layer is read in x and y, rows without a location are emptied before the
@@ -593,9 +622,9 @@ predict.gam_fit <- function(object, newdata = NULL,
   newdata <- .empty_unlocated(.xy_if_mixed(newdata))
   newdata <- .replay_crs_assumption(newdata, object$data_sf, "predict.gam_fit")
   newdata <- ensure_projected(newdata, target_crs = .crs_or_null(object$data_sf))
-  lv_chk <- .bayes_unseen_levels(object, newdata)
+  lv_chk  <- .bayes_unseen_levels(object, newdata)
+  newdata <- .blank_unfitted(object, newdata, lv_chk$bad)
   if (any(lv_chk$unseen)) {
-    for (cn in names(lv_chk$bad)) newdata[[cn]][lv_chk$bad[[cn]]] <- NA
     .warn_classed(
       "spatialkit_new_levels",
       paste0("predict.gam_fit(): %d of %d row(s) of `newdata` carry a ",

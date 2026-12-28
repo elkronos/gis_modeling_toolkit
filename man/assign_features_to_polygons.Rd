@@ -138,7 +138,8 @@ called \code{polygon_id_col} is dropped before the spatial join (with a
 warning), so re-assigning an already-assigned layer replaces the old IDs
 and does not fail. Every other column is kept, including one named like
 the polygons' own ID column when that is read from a fallback such as
-\code{"id"} (a site \code{id} joined to cells keyed by \code{id}). If \emph{no} feature
+\code{"id"} (a site \code{id} joined to cells keyed by \code{id}). The geometry column
+of \code{features_sf} cannot be called \code{polygon_id_col}. If \emph{no} feature
 falls inside any polygon
 the result is empty (or all-\code{NA} with \code{keep_unassigned = TRUE}) and a
 warning is raised, since the usual cause is two layers in different

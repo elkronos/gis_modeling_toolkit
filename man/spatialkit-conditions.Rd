@@ -156,6 +156,25 @@ blocks.
 Raised by \code{\link[=make_folds]{make_folds()}} too, for an argument its \code{method} does not
 read, such as \code{block_size} or \code{group_var} with the default
 \code{"random_kfold"}: name the \code{method} that reads it.
+\item \code{spatialkit_fold_info_types}. Raised by \code{\link[=cv_spatial]{cv_spatial()}}. The
+\code{fold_info_fn} returned a value or a \code{..per_row} column of a different
+type from fold to fold, so the column is returned as character. Return
+one type on every fold. Fields: \code{columns}.
+\item \code{spatialkit_fold_test_repeated}. Raised by every \verb{cv_*()} function,
+\code{\link[=compare_models_cv]{compare_models_cv()}} and \code{\link[=fold_separation]{fold_separation()}}. A supplied fold names a
+row more than once in \code{test}; the row is held out and scored once.
+Remove the repeats, or put them in different folds for repeated
+cross-validation. Fields: \code{folds} and \code{n_repeats}.
+\item \code{spatialkit_global_distances}. Raised by \code{\link[=make_folds]{make_folds()}} when
+\code{block_size} or \code{auto_range} sizes the blocks, or \code{buffer} or \code{phi} is a
+range measured in Web Mercator, by \code{\link[=estimate_sac_range]{estimate_sac_range()}}
+and \code{\link[=cv_block_size_sweep]{cv_block_size_sweep()}}, by \code{\link[=fold_separation]{fold_separation()}} when the range it is
+given is a length in Web Mercator, and by the \verb{cv_*()} functions,
+\code{\link[=compare_models_cv]{compare_models_cv()}} and \code{\link[=model_outcomes]{model_outcomes()}} when they build blocks of a
+size in CRS units. No local projection fits the lon/lat layer, or the
+lon/lat \code{boundary} it takes its CRS from, so
+distances are measured in Web Mercator and are not true metres. See
+"Layers that cover the globe" in \code{\link[=make_folds]{make_folds()}}.
 \item \code{spatialkit_gp_adequacy}. Raised by \code{\link[=fit_bayesian_spatial_model]{fit_bayesian_spatial_model()}},
 \code{\link[=cv_bayes]{cv_bayes()}} and \code{\link[=cv_spatial]{cv_spatial()}}. The basis of the Bayesian GP is too
 coarse: the posterior asks for a shorter length-scale than it resolves,
@@ -227,7 +246,9 @@ be loaded or \pkg{Matrix} is not installed, so \code{moran_i} and \code{moran_z}
 are \code{NA} there. Install \pkg{Matrix}, or reinstall \pkg{FNN}. Fields:
 \code{limit}, \code{levels} and \code{missing}.
 \item \code{spatialkit_new_levels}. Raised by \code{\link[=predict.bayesian_fit]{predict.bayesian_fit()}} and
-\code{\link[=predict.gam_fit]{predict.gam_fit()}}. Rows carry a level of a categorical predictor that the model was not fitted with,
+\code{\link[=predict.gam_fit]{predict.gam_fit()}}, and by \code{\link[=fitted.bayesian_fit]{fitted.bayesian_fit()}}
+on a copy of a fit given other data. Rows carry a level of a categorical
+predictor that the model was not fitted with,
 so their predictions are \code{NA}. The warning names the predictor, the
 levels and the number of rows.
 \item \code{spatialkit_nndm_out_of_reach}. Raised by \code{\link[=make_folds]{make_folds()}} with \code{method = "nndm"} or \code{"knndm"}. The prediction points sit nearer to the data than
@@ -319,6 +340,12 @@ The pooled columns (in a profile, \code{loo}, \code{loo_se} and \code{own_weight
 \item \code{spatialkit_predict_failed}. Raised by \code{\link[=predict.bayesian_fit]{predict.bayesian_fit()}}. The
 posterior draw failed, and every prediction is \code{NA}. The message gives
 the cause.
+\item \code{spatialkit_predictor_replaced}. Raised by \code{\link[=area_of_applicability]{area_of_applicability()}}
+and \code{\link[=predict_surface]{predict_surface()}}. A predictor of the model is named like a column
+the function adds (\code{DI}, \code{DI_location}, \code{AOA}; \code{.pred}, \code{.pred_se}), so
+the returned layer no longer holds its values. The results are right;
+do not call \code{predict()} on that layer, or refit with the predictor
+renamed. Fields: \code{columns}.
 \item \code{spatialkit_repeated_locations}. Raised by \code{\link[=summarize_by_cell]{summarize_by_cell()}} with
 \code{obs_level} and \code{\link[=resolution_profile]{resolution_profile()}} with an \code{estimate}. Rows share a
 location, so the interval or \code{loo} describes a further observation at a
@@ -363,6 +390,10 @@ or drop those rows. Fields: \code{rows} and \code{n}.
 standard deviation is beyond the largest double, so its \verb{..sd_*} is
 \code{Inf} and its standard errors and interval are \code{NA}. Divide the column
 by a power of ten. Fields: \code{columns} and \code{cells}.
+\item \code{spatialkit_se_failed}. Raised by \code{\link[=predict_surface]{predict_surface()}} with \code{se = TRUE}.
+The \code{predict(draws = TRUE)} method of a backend failed on some rows, so
+the surface has no \code{.pred_se}. The message gives the cause. Fields:
+\code{rows}, the first and last row of the chunk that failed.
 \item \code{spatialkit_size_not_reached}. Raised by \code{\link[=resolution_profile]{resolution_profile()}},
 \code{\link[=select_resolution]{select_resolution()}} and \code{\link[=get_voronoi_seeds]{get_voronoi_seeds()}}. A size does not give
 the count it asks for (fewer than two cells, or more than k-means can
@@ -410,7 +441,8 @@ points nearer the origin, or pass \code{boundary}.
 \code{\link[=ensure_stable_poly_id]{ensure_stable_poly_id()}}, \code{\link[=predict_surface]{predict_surface()}} and
 \code{\link[=area_of_applicability]{area_of_applicability()}}. A layer that mixes XY and XYZ (or XYM)
 geometries came back in XY, or \code{\link[=coerce_to_points]{coerce_to_points()}} reduced geometries
-that carry M in x and y. See "Mixed dimensions, Z and M" in
+that carry M in x and y, or dropped Z from the points of a layer because
+only some of them had one. See "Mixed dimensions, Z and M" in
 \link{spatialkit-geometry}. Fields: \code{rows}, the rows that carried Z or M.
 }
 }

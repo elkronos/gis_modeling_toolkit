@@ -257,7 +257,9 @@
 #'   fold label per row.  Default \code{NULL}: \code{k} spatial blocks.
 #' @param k,block_size,boundary Number of folds, smallest block edge and
 #'   study area, passed to \code{\link{make_folds}()} when \code{folds} is
-#'   \code{NULL}.  The layer is projected to the CRS of \code{boundary}.
+#'   \code{NULL}.  Lon/lat data, and data without a CRS, take their CRS from
+#'   \code{boundary}; projected data keep theirs, so \code{block_size} and a
+#'   distance in \code{model_args} are in the units of the data.
 #' @param seed Seed for the folds and every model.  Default 123.
 #' @param pointize How a feature that is not a point is reduced to one; see
 #'   \code{\link{coerce_to_points}()}.
@@ -345,11 +347,13 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
     stop(sprintf("model_outcomes(): model \"%s\" needs package '%s'.", m,
                  c(GAM = "mgcv", RF = "ranger", GWR = "sp", Bayesian = "brms")[[m]]),
          call. = FALSE)
+  data_sf <- .int64_to_double(
+    data_sf, unique(c(resps, unlist(lapply(tasks, `[[`, "predictor_vars")))))
 
   if (!("..row_id" %in% names(data_sf))) data_sf$..row_id <- seq_len(nrow(data_sf))
   .check_row_ids(data_sf$..row_id, "model_outcomes")
   if (cv && !is.null(folds)) {
-    folds <- .folds_from_labels(folds, data_sf, "model_outcomes")
+    folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "model_outcomes")
     .check_fold_probe(folds, data_sf, "model_outcomes")
     .warn_fold_args_ignored(folds, block_size, FALSE, "model_outcomes")
   }
@@ -359,19 +363,31 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
   # outcomes.  The row ID stands in for a response, so only rows without a
   # location are dropped here.
   boundary <- .cv_boundary_crs(boundary, "model_outcomes")
-  pts <- prep_model_data(data_sf, "..row_id", character(0), boundary, pointize)
+  pts <- prep_model_data(data_sf, "..row_id", character(0),
+                         .cv_prep_boundary(boundary, data_sf), pointize)
 
   if (cv && is.null(folds)) {
     att <- sf::st_drop_geometry(pts)[, unique(resps), drop = FALSE]
     src <- pts[rowSums(!is.na(att)) > 0L, , drop = FALSE]
+    .warn_global_distances(data_sf, pts, "model_outcomes",
+                           .block_distance_what(block_size, FALSE), boundary)
     folds <- make_folds(src, k = k, method = "block_kfold",
                         seed = if (is.null(seed)) 123L else seed,
                         boundary = .cv_boundary_crs(boundary, "model_outcomes",
                                                     to = pts),
                         block_size = block_size)
+    # Of the layer as given, not of the prepared points, as the folds
+    # returned are used with it, and of the rows the folds hold: a probe of
+    # rows without an outcome has none in common with the rows of a fit.
+    folds$params$row_probe <- .fold_row_probe(
+      data_sf[data_sf$..row_id %in% src$..row_id, , drop = FALSE])
   }
   # Checked above against the layer as given; the models get the prepared one.
-  if (is.list(folds) && is.list(folds$params)) folds$params$row_probe <- NULL
+  # Only their copy goes without the probe: the folds returned without it were
+  # accepted on the same rows in another order and on other layers.
+  run_folds <- folds
+  if (is.list(run_folds) && is.list(run_folds$params))
+    run_folds$params$row_probe <- NULL
 
   seeds <- if (is.null(seed)) sample.int(.Machine$integer.max, length(tasks))
            else rep(seed, length(tasks))
@@ -380,7 +396,7 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
     if (!quiet)
       message(sprintf("model_outcomes(): %s (%s), %d of %d", tasks[[i]]$label,
                       models[i], i, length(tasks)))
-    .run_outcome(tasks[[i]], pts, folds, k, seeds[i], metrics, cv, fit, one_thread)
+    .run_outcome(tasks[[i]], pts, run_folds, k, seeds[i], metrics, cv, fit, one_thread)
   }
   results <- vector("list", length(tasks))
   # rstan::stanc() runs in a V8 engine set up when rstan is loaded, as it is
