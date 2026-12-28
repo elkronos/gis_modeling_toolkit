@@ -52,6 +52,7 @@ Imports:
     utils,
     parallel
 Suggests:
+    bit64,
     sp,
     GWmodel,
     ranger,
