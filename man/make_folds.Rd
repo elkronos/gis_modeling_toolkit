@@ -655,7 +655,7 @@ it read almost the Earth's circumference apart.
 
 \code{"buffered_loo"}, \code{"nndm"} and \code{"knndm"} do not use that projection for
 such a layer.  They measure great-circle distances in metres, also across
-longitude 180 and over the poles, on the sphere \code{\link[sf:geos_measures]{sf::st_distance()}} uses for
+longitude 180 and over the poles, on the sphere \code{\link[sf:st_distance]{sf::st_distance()}} uses for
 lon/lat layers (within about 0.6\% of the distance on the ellipsoid).
 \code{buffer}, \code{phi} and every distance in \code{params} are then great-circle metres,
 and \code{params$crs} is \code{"EPSG:4326"}.  \code{\link[=fold_separation]{fold_separation()}} measures the same
