@@ -530,6 +530,13 @@ assign_features_to_polygons <- function(
       "polygon IDs are read from its '%s' column and returned as `%s`."),
       polygon_id_col, id_col, polygon_id_col))
   }
+  # The polygons' shapes are not their IDs: the join's copy stopped with
+  # data.frame()'s "arguments imply differing number of rows".
+  if (identical(attr(p, "sf_column"), id_col))
+    stop(sprintf(paste0("assign_features_to_polygons(): the polygon ID column '%s' ",
+                        "(%s) is the geometry column of `polygons_sf`. Name the ",
+                        "column that holds the IDs with `polygon_id_col`."),
+                 id_col, id_source), call. = FALSE)
   # One distinct, non-missing ID per polygon.  A duplicated ID merged the
   # features of two polygons under one label (a `poly_id` repeated once gave 8
   # IDs for 9 polygons), and a missing one made the features inside that
@@ -559,8 +566,11 @@ assign_features_to_polygons <- function(
         else sprintf("`%s`", id_col))
       else ""), call. = FALSE)
 
-  # The polygons' ID travels through the join under a reserved name and is
-  # renamed to `polygon_id_col` afterwards.  Under its source name, a
+  # The polygons' ID travels through the join and the steps after it under a
+  # reserved name, and takes the name `polygon_id_col` once it is beside the
+  # features' own columns.  Renamed any earlier it met the join's own columns:
+  # `polygon_id_col = "..pre_join_row_id"` returned row numbers as the IDs,
+  # and "geometry" stopped the call.  Under its source name, a
   # features column of that name -- a site `id` joined to cells keyed by
   # `id` -- collided inside st_join() and was dropped, although the result
   # only ever gains `polygon_id_col`.
@@ -815,16 +825,13 @@ assign_features_to_polygons <- function(
       error = function(e)
         .stop_join_degenerate(e, f, p_sel, f, p_sel, is.na(orig_crs), is.na(crs_p)))
   }
-  if (!identical(join_id, polygon_id_col)) {
-    names(joined)[names(joined) == join_id] <- polygon_id_col
-  }
-  if (!polygon_id_col %in% names(joined)) {
+  if (!join_id %in% names(joined)) {
     stop(sprintf(
       paste0("assign_features_to_polygons(): the spatial join did not produce ",
              "the expected '%s' column (join result has: %s). This usually ",
              "means a column-name collision between `features_sf` and ",
              "`polygons_sf`; rename the offending column in `features_sf`."),
-      polygon_id_col, paste(names(joined), collapse = ", ")
+      join_id, paste(names(joined), collapse = ", ")
     ), call. = FALSE)
   }
 
@@ -849,7 +856,7 @@ assign_features_to_polygons <- function(
     # last bits count as equal.  Only the polygons the tied features fall in
     # are measured, those whose areas the rule compares.
     tie_ids <- unique(
-      joined[[polygon_id_col]][joined[["..pre_join_row_id"]] %in% tie_rows])
+      joined[[join_id]][joined[["..pre_join_row_id"]] %in% tie_rows])
     tie_ids <- tie_ids[!is.na(tie_ids)]
     tie_at  <- .id_pos(tie_ids, p[[id_col]])
     p_tie   <- sf::st_geometry(p)[tie_at]
@@ -859,7 +866,7 @@ assign_features_to_polygons <- function(
     # By position, not by the text of the ID (.id_pos()): neighbouring
     # 16-digit IDs can print alike, and two overlapping polygons were then
     # read as one, equal on every key, and the feature given to neither.
-    at_j <- .id_pos(joined[[polygon_id_col]], tie_ids)
+    at_j <- .id_pos(joined[[join_id]], tie_ids)
 
     joined$`..poly_area` <- signif(poly_areas[at_j], 9L)
     joined$`..poly_area`[is.na(joined$`..poly_area`)] <- Inf
@@ -892,7 +899,7 @@ assign_features_to_polygons <- function(
     many  <- duplicated(joined[["..pre_join_row_id"]])
     open  <- unique(joined[["..pre_join_row_id"]][many])
     joined <- joined[!many, , drop = FALSE]
-    joined[[polygon_id_col]][joined[["..pre_join_row_id"]] %in% open] <- NA
+    joined[[join_id]][joined[["..pre_join_row_id"]] %in% open] <- NA
     unresolved_rows <- c(unresolved_rows, open)
     joined[["..poly_area"]] <- NULL
   } else {
@@ -904,10 +911,10 @@ assign_features_to_polygons <- function(
   # nearest centre, a tie to the lower-numbered one.  Then the rows each cell
   # holds are the rows its count was scored on.
   if (!is.null(count_rule)) {
-    on_edge <- .scored_edge_cells(f, p, id_col, joined, polygon_id_col, count_rule,
+    on_edge <- .scored_edge_cells(f, p, id_col, joined, join_id, count_rule,
                                   features_xy)
     if (length(on_edge$rows)) {
-      joined[[polygon_id_col]][on_edge$rows] <- on_edge$ids
+      joined[[join_id]][on_edge$rows] <- on_edge$ids
       .log_info(paste0("assign_features_to_polygons(): %d point(s) on the edge between two ",
                        "cells resolution_profile() scored were given the cell it scored ",
                        "them in, that of their nearest centre."),
@@ -919,13 +926,13 @@ assign_features_to_polygons <- function(
   # it cannot tell apart matched some, and is reported with the ties.
   unresolved_rows <- sort(unique(unresolved_rows))
   unassigned_rows <- sort(setdiff(
-    joined[["..pre_join_row_id"]][is.na(joined[[polygon_id_col]])], unresolved_rows))
+    joined[["..pre_join_row_id"]][is.na(joined[[join_id]])], unresolved_rows))
   # The features' own columns, put together with the IDs as sf::st_join()
   # does it.  The join ran on copies of the geometry (moved into the
   # polygons' CRS, repaired); hand back the one the caller passed, in the CRS
   # it arrived in, rather than a transform round trip of it.
   row_in <- joined[["..pre_join_row_id"]]
-  ids <- sf::st_drop_geometry(joined)[polygon_id_col]
+  ids <- stats::setNames(sf::st_drop_geometry(joined)[join_id], polygon_id_col)
   f_geom_col <- attr(f_attrs, "sf_column")
   if (inherits(f_attrs, "tbl_df")) {
     joined <- dplyr::bind_cols(f_attrs[row_in, ], ids)
