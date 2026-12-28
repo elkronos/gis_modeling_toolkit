@@ -4844,13 +4844,15 @@ summarize_by_cell <- function(assigned_points_sf,
 # as.character() writes a double in scientific notation from 1e5 on
 # ("1e+05") but an integer or a string in full ("100000"), so a join across
 # ID classes lost every cell whose double ID R prints that way.  Whole
-# numbers are written out digit by digit, and anything else as
+# numbers are written out digit by digit, whatever their size (sprintf() gives
+# every digit of a double, and as.character() can give two neighbours of
+# 2^53 or more one text, which merged them), and anything else as
 # as.character() writes it (format(scientific = FALSE) would pad every
 # element to a common width).
 .id_as_character <- function(x) {
   if (!is.double(x) || is.object(x)) return(as.character(x))
   out   <- as.character(x)
-  whole <- is.finite(x) & x == trunc(x) & abs(x) < 2^53
+  whole <- is.finite(x) & x == trunc(x)
   out[whole] <- sprintf("%.0f", x[whole] + 0)   # + 0 turns -0 into 0
   out
 }
