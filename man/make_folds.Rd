@@ -665,8 +665,9 @@ Blocks are cells of a flat grid and stay in Web Mercator, so with
 \code{block_size} or \code{auto_range} the folds raise a warning of class
 \code{spatialkit_global_distances}.  So does \code{\link[=estimate_sac_range]{estimate_sac_range()}}, whose range
 is then a length in Web Mercator, mostly longer than the true one, and not a
-\code{buffer} in great-circle metres.  Split the layer into regions, or project
-it first to a CRS whose distances suit it.
+\code{buffer} in great-circle metres: given as \code{buffer} or \code{phi} it is used as it
+stands, with a warning of the same class.  Split the layer into regions, or
+project it first to a CRS whose distances suit it.
 
 A layer that only straddles longitude 180, or circles a pole, gets a
 projection centred on it and raises no warning.  Its distances are near true

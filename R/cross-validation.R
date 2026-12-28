@@ -5795,8 +5795,9 @@ print.sac_range <- function(x, ...) {
 #' `block_size` or `auto_range` the folds raise a warning of class
 #' `spatialkit_global_distances`.  So does [estimate_sac_range()], whose range
 #' is then a length in Web Mercator, mostly longer than the true one, and not a
-#' `buffer` in great-circle metres.  Split the layer into regions, or project
-#' it first to a CRS whose distances suit it.
+#' `buffer` in great-circle metres: given as `buffer` or `phi` it is used as it
+#' stands, with a warning of the same class.  Split the layer into regions, or
+#' project it first to a CRS whose distances suit it.
 #'
 #' A layer that only straddles longitude 180, or circles a pole, gets a
 #' projection centred on it and raises no warning.  Its distances are near true
@@ -6401,12 +6402,13 @@ make_folds <- function(points_sf, k,
   # ones the folds name.
   .projected_located <- function(label) {
     pts <- ensure_projected(points_sf)
+    global <- .in_global_crs(points_sf, pts)
     if (method == "block_kfold")
       .warn_global_distances(points_sf, pts, "make_folds",
         if (is.null(blocks)) .block_distance_what(block_size, auto_range))
     # The other methods read distances and lay no grid, so on a layer no
     # local projection fits they are measured on the sphere (.sphere_xyz()).
-    else if (.in_global_crs(points_sf, pts)) {
+    else if (global) {
       pts <- .lonlat_of_global(points_sf, pts)
       .log_info(paste0("make_folds(%s): no local projection fits this layer, so ",
                        "distances are measured along great circles, in metres."), label)
@@ -6421,6 +6423,12 @@ make_folds <- function(points_sf, k,
                             "projected; there is nothing to split into folds."), label),
              call. = FALSE)
     }
+    # The length each method reads, set against the CRS it was measured in.
+    # Supplied blocks leave `block_size` unread.
+    len <- switch(method, block_kfold = "block_size", buffered_loo = "buffer",
+                  nndm = "phi")
+    if (!is.null(len) && is.null(blocks))
+      .warn_range_other_crs(get(len), len, pts, label, global)
     pts
   }
 
@@ -9268,6 +9276,92 @@ make_folds <- function(points_sf, k,
            "them. %s"),
     caller, why, what, fix)
   invisible(TRUE)
+}
+
+
+#' Warn that a range given as a fold length was measured in another CRS
+#'
+#' An \code{estimate_sac_range()} result records the CRS it is a length in.
+#' \code{make_folds()} reads \code{buffer}, \code{block_size} and \code{phi}
+#' in the CRS of its folds: a range in feet was read as metres, and one in Web
+#' Mercator as great-circle metres on a layer covering the globe, with nothing
+#' said.  The number is used as given; a plain number records no CRS and is
+#' not warned about, nor is a range whose length is the same to 5\% in both.
+#'
+#' Where on the layer the range was estimated is not known, and a projection
+#' fitted to one region is far off elsewhere.  So the two CRSs are compared at
+#' the place on the layer where they agree best, and on a layer no local
+#' projection fits by their units alone: a range in metres from one region's
+#' own projection is a length in great-circle metres.  Web Mercator is the
+#' exception, being long almost everywhere: it is compared at the centre, and
+#' always warned about on such a layer.
+#'
+#' @param x The value given.
+#' @param arg Its argument name.
+#' @param pts The points the folds are measured on; in longitude and latitude
+#'   when that is along great circles (\code{.lonlat_of_global()}).
+#' @param label The method.
+#' @param global Whether no local projection fits the layer
+#'   (\code{.in_global_crs()}).
+#' @return \code{TRUE}, invisibly, when it warned.
+#' @keywords internal
+#' @noRd
+.warn_range_other_crs <- function(x, arg, pts, label, global) {
+  from <- attr(x, "crs")
+  to   <- .crs_or_null(pts)
+  if (!inherits(from, "crs") || is.na(from) || is.null(to) || isTRUE(from == to) ||
+      isTRUE(sf::st_is_longlat(from)) || !is.numeric(x) || length(x) != 1L ||
+      !is.finite(x) || x <= 0)
+    return(invisible(FALSE))
+  r <- as.numeric(x)
+  mercator <- isTRUE(from == sf::st_crs(3857))
+  if (global && mercator) {
+    .warn_classed(
+      "spatialkit_global_distances",
+      paste0("make_folds(%s): `%s` is a range measured in EPSG:3857 (Web Mercator), ",
+             "and no local projection fits the extent of this lon/lat layer, so the ",
+             "folds are measured along great circles, in metres. The number (%s) is ",
+             "used as given, and Web Mercator lengths read 1/cos(latitude) times too ",
+             "long (2 times at 60 degrees). Give `%s` as a plain number of ",
+             "great-circle metres (as.numeric() drops the CRS), or split the layer ",
+             "into regions."),
+      label, arg, .fmt_len(r), arg)
+    return(invisible(TRUE))
+  }
+  same <- function(there) is.finite(there) & abs(there / r - 1) <= 0.05
+  if (global) {
+    there <- r * .crs_unit_metres(from)
+    if (is.na(there)) return(invisible(FALSE))
+  } else {
+    there <- .range_to_crs(r, from, to, sf::st_bbox(pts))
+    if (!same(there) && !mercator) {
+      g  <- sf::st_geometry(pts)
+      at <- unique(round(seq(1, length(g), length.out = 50L)))
+      there <- c(there, vapply(at, function(i)
+        .range_to_crs(r, from, to, sf::st_bbox(g[i])), 0))
+      there <- there[order(abs(log(there / r)))][1L]
+    }
+  }
+  if (same(there)) return(invisible(FALSE))
+  .warn_and_log(
+    paste0("make_folds(%s): `%s` is a range measured in %s, and the folds are measured ",
+           "%s. The number (%s) is used as given%s. Estimate the range on the layer ",
+           "passed here, or give `%s` as a plain number (as.numeric() drops the CRS) in ",
+           "the units of the folds."),
+    label, arg, .fold_crs_text(.fold_crs_label(from)),
+    if (.is_longlat(pts)) "along great circles, in metres" else
+      paste("in", .fold_crs_text(.fold_crs_label(pts))),
+    .fmt_len(r),
+    if (is.finite(there)) sprintf("; the range is about %s there", .fmt_len(there)) else "",
+    arg)
+  invisible(TRUE)
+}
+
+# Metres in one unit of a projected CRS; NA when it names no unit.
+.crs_unit_metres <- function(cr) {
+  u <- cr$ud_unit
+  if (is.null(u)) return(as.numeric(cr$to_meter %||% NA_real_)[1L])
+  tryCatch({ units(u) <- "m"; as.numeric(u) }, error = function(e) NA_real_)
 }
 
 # `what` for the blocks a cv_*() builds: only a size in CRS units is a distance.

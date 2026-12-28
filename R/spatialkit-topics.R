@@ -326,7 +326,8 @@ NULL
 #'   Remove the repeats, or put them in different folds for repeated
 #'   cross-validation. Fields: `folds` and `n_repeats`.
 #' * `spatialkit_global_distances`. Raised by [make_folds()] when
-#'   `block_size` or `auto_range` sizes the blocks, by [estimate_sac_range()]
+#'   `block_size` or `auto_range` sizes the blocks, or `buffer` or `phi` is a
+#'   range measured in Web Mercator, by [estimate_sac_range()]
 #'   and [cv_block_size_sweep()], by [fold_separation()] when the range it is
 #'   given is a length in Web Mercator, and by the `cv_*()` functions,
 #'   [compare_models_cv()] and [model_outcomes()] when they build blocks of a
