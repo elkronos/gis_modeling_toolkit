@@ -60,12 +60,6 @@ a selection as the count. The optimum sits on a bound of the ladder, so
 a bound of the ladder set the count. Read \code{edge} in the
 \code{\link[=select_resolution]{select_resolution()}} result; \code{\link[=resolution_profile]{resolution_profile()}} describes the
 bounds. Fields: \code{edge}, \code{criterion} and \code{n}.
-\item \code{spatialkit_boundary_moves_data}. Raised by \code{\link[=compare_models_cv]{compare_models_cv()}} and
-\code{\link[=model_outcomes]{model_outcomes()}}. Projected data are moved to the CRS \code{boundary} sets,
-so a distance given (\code{block_size}, a fixed \code{bandwidth},
-\code{gp_resolution}) is read in the units of that CRS. Transform the
-boundary to the CRS of the data to have them stay in it. Fields:
-\code{arguments}, \code{data_crs} and \code{boundary_crs}.
 \item \code{spatialkit_cells_degenerate} (error; a warning from
 \code{\link[=ensure_stable_poly_id]{ensure_stable_poly_id()}}). Raised by \code{\link[=build_tessellation]{build_tessellation()}},
 \code{\link[=create_voronoi_polygons]{create_voronoi_polygons()}}, \code{\link[=create_grid_polygons]{create_grid_polygons()}},

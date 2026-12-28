@@ -19,8 +19,7 @@
   v <- withCallingHandlers(expr,
     warning = function(c) { w[[length(w) + 1L]] <<- c; invokeRestart("muffleWarning") },
     message = function(m) invokeRestart("muffleMessage"))
-  list(value = v, moved = Filter(function(c)
-    inherits(c, "spatialkit_boundary_moves_data"), w), n = length(w))
+  list(value = v, n = length(w))
 }
 # The folds as a partition: fold numbers do not matter.
 .e1_part <- function(cv) {
@@ -95,34 +94,4 @@ test_that("CRS-less and lon/lat data are still aligned to the boundary", {
   .e1_run(cv_spatial(sf::st_transform(.e1$d, 4326), "z", "a", fit_fn = fit, k = 3,
                      boundary = .e1$ft))
   expect_identical(seen, 2263L)
-})
-
-test_that("compare_models_cv() still moves the data, and says so under a distance", {
-  skip_if_not_installed("sp")
-  cmp <- function(b, ...) .e1_run(compare_models_cv(
-    .e1$d, "z", "a", models = "GWR", k = 4, boundary = b, quiet = TRUE, ...))
-  fixed <- list(adaptive = FALSE, bandwidth = 9000)
-  r <- cmp(.e1$ll, block_size = 3000, gwr_args = fixed)
-  expect_length(r$moved, 1L)
-  expect_match(conditionMessage(r$moved[[1L]]),
-               "EPSG:2263.*EPSG:32618.*`block_size` and `bandwidth` are read")
-  expect_identical(r$moved[[1L]]$arguments, c("block_size", "bandwidth"))
-  # What it computes is what the data moved by hand give.
-  by_hand <- .e1_run(compare_models_cv(
-    sf::st_transform(.e1$d, 32618), "z", "a", models = "GWR", k = 4,
-    boundary = .e1$ll, quiet = TRUE, block_size = 3000, gwr_args = fixed))
-  expect_equal(r$value$overall$RMSE, by_hand$value$overall$RMSE)
-  expect_length(by_hand$moved, 0L)
-
-  expect_length(cmp(.e1$ft, block_size = 3000, gwr_args = fixed)$moved, 0L)
-  expect_length(cmp(.e1$ll)$moved, 0L)
-  expect_length(cmp(.e1$ll, gwr_args = list(bandwidth = 40))$moved, 0L)
-})
-
-test_that("model_outcomes() says that a block_size is read in the boundary's units", {
-  skip_if_not_installed("mgcv")
-  run <- function(...) .e1_run(model_outcomes(
-    .e1$d, "z", "a", model = "GAM", k = 3, fit = FALSE, quiet = TRUE, ...))
-  expect_length(run(boundary = .e1$ll, block_size = 3000)$moved, 1L)
-  expect_length(run(boundary = .e1$ll)$moved, 0L)
 })

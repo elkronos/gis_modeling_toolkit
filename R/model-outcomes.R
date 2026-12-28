@@ -257,10 +257,9 @@
 #'   fold label per row.  Default \code{NULL}: \code{k} spatial blocks.
 #' @param k,block_size,boundary Number of folds, smallest block edge and
 #'   study area, passed to \code{\link{make_folds}()} when \code{folds} is
-#'   \code{NULL}.  The layer is projected to the CRS of \code{boundary}, so
-#'   \code{block_size} and a distance in \code{model_args} are in its units;
-#'   a warning of class \code{spatialkit_boundary_moves_data} says so when
-#'   that is not the CRS of projected data.
+#'   \code{NULL}.  Lon/lat data, and data without a CRS, take their CRS from
+#'   \code{boundary}; projected data keep theirs, so \code{block_size} and a
+#'   distance in \code{model_args} are in the units of the data.
 #' @param seed Seed for the folds and every model.  Default 123.
 #' @param pointize How a feature that is not a point is reduced to one; see
 #'   \code{\link{coerce_to_points}()}.
@@ -363,14 +362,9 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
   # chosen from the extent of its own complete rows could differ between
   # outcomes.  The row ID stands in for a response, so only rows without a
   # location are dropped here.
-  .warn_boundary_moves_data(
-    data_sf, boundary,
-    c(if (cv && is.null(folds) && !is.null(block_size)) "block_size",
-      unlist(lapply(unique(models), function(m)
-        .backend_distance_args(m, model_args[[m]])))),
-    "model_outcomes")
   boundary <- .cv_boundary_crs(boundary, "model_outcomes")
-  pts <- prep_model_data(data_sf, "..row_id", character(0), boundary, pointize)
+  pts <- prep_model_data(data_sf, "..row_id", character(0),
+                         .cv_prep_boundary(boundary, data_sf), pointize)
 
   if (cv && is.null(folds)) {
     att <- sf::st_drop_geometry(pts)[, unique(resps), drop = FALSE]

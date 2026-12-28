@@ -74,16 +74,14 @@ of the locations the model will predict at, and
 matched to them.}
 
 \item{boundary}{Optional polygon sf/sfc.  When the folds are built here,
-the block grid is clipped to it, as in \code{\link{make_folds}()}.  The
-data are also projected to its CRS (or to the one
-\code{\link{ensure_projected}()} chooses for a lon/lat boundary) before
-every backend is fitted, with supplied \code{folds} too.  This differs
-from \code{\link{cv_spatial}()} and the other \code{cv_*()} functions, which leave
-projected data in their own CRS.  A \code{block_size}, a fixed GWR
-\code{bandwidth} or a \code{gp_resolution} is then in the units of that
-CRS, and a warning of class \code{spatialkit_boundary_moves_data} says so
-when it is not the CRS of projected data.  Pass the boundary in the CRS
-of the data to have them stay in it.}
+the block grid is clipped to it, as in \code{\link{make_folds}()}.  It is
+also passed to each backend's \code{cv_*()} function, which reads it as
+\code{\link{cv_spatial}()} does, with supplied \code{folds} too: data
+without a CRS are aligned to it, and lon/lat data are projected to its CRS
+(or to the one \code{\link{ensure_projected}()} chooses for it).
+Projected data keep their CRS, whatever the boundary's, so a
+\code{block_size}, a fixed GWR \code{bandwidth} or a
+\code{gp_resolution} stays in the units of the data.}
 
 \item{pointize}{How a feature that is not a point is reduced to one (see
 \code{\link{coerce_to_points}()}); default \code{"auto"}.  It also
