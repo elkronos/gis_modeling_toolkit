@@ -26,7 +26,9 @@ of \code{\link[=ensure_projected]{ensure_projected()}} takes its coordinates for
 projection reads them as EPSG:4326 (with a warning), and the midpoints
 returned are geodesic ones brought back to the input's numbers, not
 planar midpoints.  Set the CRS, or pass \code{tmp_project = FALSE}, for
-planar data.}
+planar data.  The test reads all of \code{x}, and is not run on a layer whose
+\code{crs_assumed} attribute is \code{"none"} (see \code{\link[=ensure_projected]{ensure_projected()}}), which
+is read as planar in every mode.}
 }
 \value{
 An sf object with its geometry reduced to POINTs, row for row

@@ -3441,7 +3441,9 @@ harmonize_crs <- function(a, b, prefer = c("a", "b"), target_crs = NULL,
 #'   projection reads them as EPSG:4326 (with a warning), and the midpoints
 #'   returned are geodesic ones brought back to the input's numbers, not
 #'   planar midpoints.  Set the CRS, or pass `tmp_project = FALSE`, for
-#'   planar data.
+#'   planar data.  The test reads all of `x`, and is not run on a layer whose
+#'   `crs_assumed` attribute is `"none"` (see [ensure_projected()]), which
+#'   is read as planar in every mode.
 #' @return An sf object with its geometry reduced to POINTs, row for row
 #'   with `x`; an empty input geometry gives an empty POINT.
 #' @family data preparation
@@ -3489,8 +3491,18 @@ coerce_to_points <- function(
 
   # A layer without a CRS is read as degrees across longitude 180 only when
   # the test ensure_projected() applies takes it for lon/lat; the test is
-  # run only when some row spans more than 180 units (.across_180()).
-  assume_ll <- if (is.na(crs)) function() isTRUE(.looks_like_lonlat(x)$lonlat)
+  # run only when some row spans more than 180 units (.across_180()) or a
+  # line is projected for its midpoint, and once: every step reads the one
+  # answer for the whole layer.  A layer ensure_projected() or a predict()
+  # method marked "none" is not in degrees, as ensure_projected() reads it:
+  # a few rows of a planar layer, tested alone, were read as degrees.
+  layer_ll  <- NULL
+  planar    <- identical(attr(x, "crs_assumed"), "none")
+  assume_ll <- if (is.na(crs)) function() {
+    if (planar) return(FALSE)
+    if (is.null(layer_ll)) layer_ll <<- .looks_like_lonlat(x)
+    isTRUE(layer_ll$lonlat)
+  }
 
   # -- bbox_center ---
   # Read geometry by geometry, so a layer that mixes dimensions gives the
@@ -3703,7 +3715,28 @@ coerce_to_points <- function(
   # caught.  LINESTRING (0 0, 180 0) in UTM zone 46 ended the R session.
   # ensure_projected()'s warning about such rows would name the rows of this
   # subset, so it is not given; the refusal names them.
+  # Whether lines without a CRS are in degrees is what the test says of the
+  # whole layer.  ensure_projected() tests what it is handed, the rows of one
+  # line type: a short line beside a point at (1000, 1000) was read as
+  # degrees on its own, and its midpoint lay off the middle of the line.
   projected_lines <- function(lines_sf, rows) {
+    assumed <- NULL
+    if (is.na(sf::st_crs(lines_sf)) &&
+        !identical(assume_ll(), isTRUE(.looks_like_lonlat(lines_sf)$lonlat))) {
+      if (assume_ll()) {
+        bb <- layer_ll$bb
+        .warn_and_log(
+          paste0("coerce_to_points(): `x` has no CRS and its coordinates look like ",
+                 "lon/lat (xmin=%.2f, xmax=%.2f, ymin=%.2f, ymax=%.2f), so its lines ",
+                 "are read as EPSG:4326. Set the CRS of `x` explicitly to say how to ",
+                 "read it."),
+          bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]])
+        sf::st_crs(lines_sf) <- 4326
+        assumed <- "EPSG:4326"
+      } else {
+        attr(lines_sf, "crs_assumed") <- "none"
+      }
+    }
     done <- .answer_for_classed("spatialkit_rows_unplaced")
     proj <- tryCatch(ensure_projected(lines_sf), finally = done())
     bad  <- .rows_unplaced(lines_sf, proj)
@@ -3712,6 +3745,8 @@ coerce_to_points <- function(
         rows[bad], length(g), "coerce_to_points", "`x`", .fold_crs_label(proj),
         paste0("Pass mode = \"centroid\", or tmp_project = FALSE, which take the ",
                "point in longitude and latitude, without the projection."))
+    # What .back_to_input_crs() reads to return to degrees.
+    if (!is.null(assumed)) attr(proj, "crs_assumed") <- assumed
     proj
   }
 

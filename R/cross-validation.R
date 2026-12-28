@@ -8081,7 +8081,7 @@ make_folds <- function(points_sf, k,
                      "using representative points so the target distances ",
                      "are point-to-point."), label)
     prediction_points <- .xy_if_mixed(.pointize_auto(prediction_points, "make_folds",
-                                                     "`prediction_points`"))
+                                                     "`prediction_points`", beside = pts))
   }
   if (is.na(sf::st_crs(pts)) && !is.na(sf::st_crs(prediction_points))) {
     pts <- .transform_or_stamp(pts, sf::st_crs(prediction_points),

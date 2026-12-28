@@ -978,10 +978,18 @@ gp_lengthscale_bounds <- function(coords_xy, q_small = 0.25, max_n = 1000L) {
 #' @param x The layer, row for row with the caller's argument unless
 #'   \code{at} says otherwise.
 #' @param caller,arg,at,n As for \code{.pointize_refused()}.
+#' @param beside \code{NULL}, or the layer whose coordinates \code{x} is
+#'   measured against.  When neither has a CRS and \code{beside} is not read
+#'   as degrees, \code{x} is not either: a few lines of a planar layer, tested
+#'   alone, were given midpoints computed in degrees.
 #' @return \code{coerce_to_points(x, "auto")}.
 #' @keywords internal
 #' @noRd
-.pointize_auto <- function(x, caller, arg, at = NULL, n = NULL) {
+.pointize_auto <- function(x, caller, arg, at = NULL, n = NULL, beside = NULL) {
+  if (!is.null(beside) && is.na(sf::st_crs(x)) && is.na(sf::st_crs(beside)) &&
+      (identical(attr(beside, "crs_assumed"), "none") ||
+       !isTRUE(.looks_like_lonlat(beside)$lonlat)))
+    attr(x, "crs_assumed") <- "none"
   tryCatch(.points_for_xy(x),
            spatialkit_features_degenerate = function(e)
              .pointize_refused(e, caller, arg = arg, at = at, n = n))

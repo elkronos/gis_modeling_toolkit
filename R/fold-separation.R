@@ -519,7 +519,7 @@ fold_separation <- function(folds, data_sf, sac = NULL, prediction_points = NULL
                      "using one representative point per feature so the ",
                      "target distances are point-to-point."))
     prediction_points <- .xy_if_mixed(.pointize_auto(prediction_points, "fold_separation",
-                                                     "`prediction_points`"))
+                                                     "`prediction_points`", beside = pts))
   }
   if (is.null(.crs_or_null(pts))) {
     if (!is.na(sf::st_crs(prediction_points)))
