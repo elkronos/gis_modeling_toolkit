@@ -173,6 +173,12 @@
 #' become numbers, and the coordinates are taken about the training centre
 #' in units of one common scale, so distances keep their proportions.
 #'
+#' A factor from \code{addNA()} or \code{factor(exclude = NULL)} has NA among
+#' its levels.  The row cleaning counts such a row as complete, and rebuilding
+#' the factor made it missing: mgcv dropped the row, and \code{fitted()} was
+#' shorter than the data.  mgcv's \code{predict()} rebuilds factors the same
+#' way, so the level is given a name here, "NA" unless another level has it.
+#'
 #' @param data_sf Prepared POINT layer.
 #' @param predictor_vars Character vector.
 #' @param xy List with \code{centre} (two numbers) and \code{scale}.
@@ -185,9 +191,18 @@
   df <- as.data.frame(sf::st_drop_geometry(data_sf))[, predictor_vars, drop = FALSE]
   for (cn in predictor_vars) {
     lv <- levels[[cn]]
-    df[[cn]] <- if (is.null(lv)) as.numeric(df[[cn]])
-                else factor(as.character(df[[cn]]), levels = lv$levels,
-                            ordered = isTRUE(lv$ordered))
+    if (is.null(lv)) {
+      df[[cn]] <- as.numeric(df[[cn]])
+      next
+    }
+    val <- as.character(df[[cn]])
+    na  <- is.na(lv$levels)
+    if (any(na)) {
+      nm <- make.unique(c(lv$levels[!na], "NA"))[length(na)]
+      lv$levels[na]   <- nm
+      val[is.na(val)] <- nm
+    }
+    df[[cn]] <- factor(val, levels = lv$levels, ordered = isTRUE(lv$ordered))
   }
   for (cn in names(centres)) df[[cn]] <- df[[cn]] - centres[[cn]]
   crd <- sf::st_coordinates(data_sf)
@@ -237,7 +252,9 @@
 #' The link of the expected response is the sum of an intercept, the
 #' predictors and a thin plate regression spline over the coordinates,
 #' \code{s(..x, ..y)}.  Predictors enter linearly unless named in
-#' \code{smooth_vars}; factors enter as contrasts.  How smooth the surface is
+#' \code{smooth_vars}; factors enter as contrasts.  An NA that is a level of
+#' its factor (\code{addNA()}) is fitted as a level like the others; a row with
+#' any other missing value is dropped.  How smooth the surface is
 #' is estimated from the data by (fast) REML (Wood 2011).  The coordinates are
 #' centred and divided by one common scale before fitting.
 #'
