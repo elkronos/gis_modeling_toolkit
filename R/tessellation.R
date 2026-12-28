@@ -753,9 +753,11 @@
 .project_for_grid <- function(boundary, caller = "create_grid_polygons") {
   crs0 <- sf::st_crs(boundary)
   boundary <- .follow_edges(boundary, NULL)
-  proj <- ensure_projected(boundary)
-  if (is.na(crs0) && identical(attr(proj, "crs_assumed"), "EPSG:4326"))
-    proj <- ensure_projected(.follow_edges(sf::st_set_crs(boundary, 4326), NULL))
+  proj <- .join_at_180(boundary, ensure_projected(boundary))
+  if (is.na(crs0) && identical(attr(proj, "crs_assumed"), "EPSG:4326")) {
+    ll   <- .follow_edges(sf::st_set_crs(boundary, 4326), NULL)
+    proj <- .join_at_180(ll, ensure_projected(ll))
+  }
   lonlat <- .is_longlat(boundary) ||
     (is.na(crs0) && identical(attr(proj, "crs_assumed"), "EPSG:4326"))
   if (!lonlat) return(proj)
@@ -781,7 +783,8 @@
 .equal_area_grid_crs <- function(proj, src, caller, points = NULL) {
   err <- .crs_area_error(proj, grid = TRUE)
   if (!is.finite(err) || err <= .area_error_tol) return(NULL)
-  eq  <- ensure_projected(.follow_edges(src, NULL, points), purpose = "area")
+  src <- .follow_edges(src, NULL, points)
+  eq  <- .join_at_180(src, ensure_projected(src, purpose = "area"))
   .log_warn(paste0("%s(): %s distorts areas across this boundary by up to %.1f%%, ",
                    "so its cells would not be equal-area; laying the grid in %s ",
                    "(ensure_projected(purpose = \"area\")) instead. Pass `crs` ",
@@ -3599,7 +3602,7 @@ build_tessellation <- function(
       anchor <- sf::st_union(sf::st_set_crs(sf::st_geometry(pts_out), NA))
       g <- sf::st_snap(sf::st_set_crs(sf::st_geometry(res$cells), NA), anchor,
                        tolerance = 1e-10)
-      sf::st_geometry(res$cells) <- sf::st_set_crs(.safe_make_valid(g), crs_out)
+      sf::st_geometry(res$cells) <- .repair_in_plane(sf::st_set_crs(g, crs_out))
     }
     return(res)
   }

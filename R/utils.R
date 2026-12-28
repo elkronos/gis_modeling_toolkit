@@ -93,6 +93,7 @@
       x0 <- sf::st_set_crs(x, 4326)
       if (identical(what, "boundary")) x0 <- .follow_edges(x0, crs, points)
       out <- .transform_keep_unlocated(x0, crs)
+      if (identical(what, "boundary")) out <- .join_at_180(x0, out)
       .warn_rows_unplaced(x0, out, caller = caller, arg = what, remedy = .UNPLACED_REMEDY)
       return(out)
     }
@@ -140,6 +141,7 @@
   # a vertex at latitude 95 lost that vertex in silence.
   if (identical(what, "boundary")) x <- .follow_edges(x, crs, points)
   out <- .transform_keep_unlocated(x, crs)
+  if (identical(what, "boundary")) out <- .join_at_180(x, out)
   .warn_rows_unplaced(x, out, caller = caller, arg = what, remedy = .UNPLACED_REMEDY)
   out
 }
@@ -521,6 +523,41 @@
 }
 
 
+#' Polygons in degrees read, and repaired, in the plane by GEOS
+#'
+#' A polygon across longitude 180 is no shape in the plane as it is written
+#' (179.5 to -179.5): GEOS repaired it the long way round the globe, and s2
+#' then read other ground in it, or refused it.  It is read with its
+#' longitudes in one piece (\code{.across_180()}), repaired only where it is
+#' not valid so, and written back from -180 to 180.
+#'
+#' @param g An sfc in a geographic CRS.
+#' @return \code{.in_plane()}: \code{g} without its CRS, with those rows in
+#'   one piece.  \code{.repair_in_plane()}: \code{g} repaired.
+#' @keywords internal
+#' @noRd
+.in_plane <- function(g) {
+  am <- .across_180(g)
+  g  <- sf::st_set_crs(g, NA)
+  if (length(am$rows)) g[am$rows] <- am$unwrapped
+  g
+}
+
+.repair_in_plane <- function(g) {
+  crs    <- sf::st_crs(g)
+  across <- .across_180(g)$rows
+  if (!length(across))
+    return(sf::st_set_crs(.safe_make_valid(sf::st_set_crs(g, NA)), crs))
+  p    <- .in_plane(g)
+  bad  <- across[!(suppressWarnings(sf::st_is_valid(p[across])) %in% TRUE)]
+  rest <- setdiff(seq_along(g), across)
+  if (length(rest)) g[rest] <- sf::st_set_crs(.safe_make_valid(p[rest]), crs)
+  if (length(bad))
+    g[bad] <- .unturn_lon(sf::st_set_crs(.safe_make_valid(p[bad]), crs), 0)
+  g
+}
+
+
 #' Add vertices along the long edges of a lon/lat boundary
 #'
 #' A move to another CRS carries the vertices only, and the edges between
@@ -600,6 +637,58 @@
 }
 
 
+#' Join the parts of a boundary cut at longitude 180, once moved
+#'
+#' A polygon cut at 180 has one part that ends at 180 and one that starts at
+#' -180.  A CRS centred there puts the two edges about 1e-9 m apart, so their
+#' union kept two parts, every cell across the cut was clipped to two parts
+#' with a slit between them, and in degrees s2 refused some of those cells:
+#' the sides of the slit met or crossed there.  The part that starts at -180
+#' is moved again with 180 in its place, which is the same meridian, so the
+#' two edges are the same to the bit and the union joins them.  A CRS that
+#' splits the map at 180 (\code{.joins_across_180()}) keeps the parts at its
+#' two sides, and a polygon with vertices at both stays as it is.
+#'
+#' @param before The boundary in degrees, as it was moved.
+#' @param after The boundary moved.
+#' @return \code{after}, with those rows moved again.
+#' @keywords internal
+#' @noRd
+.join_at_180 <- function(before, after) {
+  g  <- sf::st_geometry(before)
+  to <- sf::st_crs(after)
+  if (!length(g) || !.is_longlat(g) || is.na(to) || .is_geographic_crs(to)) return(after)
+  polys <- function(s) if (inherits(s, "POLYGON")) list(unclass(s))
+                       else if (inherits(s, "MULTIPOLYGON")) unclass(s) else list()
+  at <- function(p, lon) {
+    m <- do.call(rbind, lapply(p, function(r) r[, 1:2, drop = FALSE]))
+    if (is.null(m)) numeric(0) else m[abs(m[, 1L] - lon) <= 1e-9, 2L]
+  }
+  west <- lapply(unclass(g), function(s) lapply(polys(s), at, lon = -180))
+  if (!any(lengths(unlist(west, recursive = FALSE)))) return(after)
+  east <- lapply(unclass(g), function(s) lapply(polys(s), at, lon = 180))
+  move <- Map(function(w, e) lengths(w) > 0L & lengths(e) == 0L, west, east)
+  rows <- which(vapply(move, any, logical(1)))
+  lat  <- unlist(west[rows])
+  if (!length(rows) || !length(unlist(east)) ||
+      !.joins_across_180(sf::st_crs(g), to, range(lat))) return(after)
+  turned <- lapply(rows, function(i) {
+    s <- g[[i]]
+    p <- polys(s)
+    p[move[[i]]] <- lapply(p[move[[i]]], lapply, function(r) {
+      r[abs(r[, 1L] + 180) <= 1e-9, 1L] <- 180
+      r
+    })
+    if (inherits(s, "MULTIPOLYGON")) structure(p, class = class(s))
+    else structure(p[[1L]], class = class(s))
+  })
+  out <- sf::st_geometry(after)
+  out[rows] <- .transform_keep_unlocated(sf::st_sfc(turned, crs = sf::st_crs(g)), to)
+  if (inherits(after, "sf")) sf::st_geometry(after) <- out else after <- out
+  after
+}
+
+
 #' Align the CRS of `a` to match `b` (transform if both defined & differ)
 #'
 #' A row of `a` with a coordinate that is not finite or lies beyond 1e150
@@ -630,6 +719,7 @@
   # back empty (.transform_keep_unlocated()), not as the rest of the feature.
   if (identical(arg, "boundary")) a <- .follow_edges(a, sf::st_crs(b), b)
   out <- .transform_keep_unlocated(a, sf::st_crs(b))
+  if (identical(arg, "boundary")) out <- .join_at_180(a, out)
   .warn_rows_unplaced(a, out, caller = caller, arg = arg, label = label,
                       remedy = .UNPLACED_REMEDY)
   out
