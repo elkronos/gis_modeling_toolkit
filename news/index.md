@@ -1,6 +1,6 @@
 # Changelog
 
-## spatialkit 3.0.0.9000
+## spatialkit 3.1.0
 
 Fixes from a review of every file under `R/`. Results change only where
 an entry says so.

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">spatialkit</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.0.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">3.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -52,15 +52,15 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="3.0.0.9000" id="spatialkit-3009000">spatialkit 3.0.0.9000<a class="anchor" aria-label="anchor" href="#spatialkit-3009000"></a></h2>
+<h2 class="pkg-version" data-toc-text="3.1.0" id="spatialkit-310">spatialkit 3.1.0<a class="anchor" aria-label="anchor" href="#spatialkit-310"></a></h2>
 <p>Fixes from a review of every file under <code>R/</code>. Results change only where an entry says so.</p>
 <div class="section level3">
-<h3 id="new-features-3-0-0-9000">New features<a class="anchor" aria-label="anchor" href="#new-features-3-0-0-9000"></a></h3>
+<h3 id="new-features-3-1-0">New features<a class="anchor" aria-label="anchor" href="#new-features-3-1-0"></a></h3>
 <ul><li><p><strong><code><a href="../reference/fit_gam_model.html">fit_gam_model()</a></code> and <code><a href="../reference/cv_gam.html">cv_gam()</a></code></strong> fit and score a spatial GAM with ‘mgcv’: predictors plus a smooth surface over the coordinates, for a continuous, count, 0/1, proportion or skewed positive response through <code>family</code>. It needs no Stan. <code><a href="../reference/compare_models_cv.html">compare_models_cv()</a></code> takes it as <code>models = "GAM"</code>, with <code>gam_args</code>.</p></li>
 <li><p><strong><code><a href="../reference/model_outcomes.html">model_outcomes()</a></code></strong> fits and cross-validates many outcomes in one call, each with its own family, predictors and backend, on one set of spatial folds, and returns one table. An outcome that fails is reported there and does not stop the others. <code>parallel</code> runs outcomes side by side.</p></li>
 </ul></div>
 <div class="section level3">
-<h3 id="results-that-change-3-0-0-9000">Results that change<a class="anchor" aria-label="anchor" href="#results-that-change-3-0-0-9000"></a></h3>
+<h3 id="results-that-change-3-1-0">Results that change<a class="anchor" aria-label="anchor" href="#results-that-change-3-1-0"></a></h3>
 <ul><li><p><strong><code>spatialkit</code> requires sf 1.0-18 or later.</strong> With older releases a layer that mixes XY and XYZ geometries stopped <code><a href="../reference/ensure_projected.html">ensure_projected()</a></code>, <code><a href="../reference/harmonize_crs.html">harmonize_crs()</a></code>, <code><a href="../reference/coerce_to_points.html">coerce_to_points()</a></code>, <code><a href="../reference/assign_features_to_polygons.html">assign_features_to_polygons()</a></code> and <code><a href="../reference/ensure_stable_poly_id.html">ensure_stable_poly_id()</a></code>.</p></li>
 <li><p><strong>Projected data keep their CRS in cross-validation when <code>boundary</code> is in another one.</strong> <code><a href="../reference/cv_spatial.html">cv_spatial()</a></code>, <code><a href="../reference/cv_gam.html">cv_gam()</a></code>, <code><a href="../reference/cv_rf.html">cv_rf()</a></code>, <code><a href="../reference/cv_gwr.html">cv_gwr()</a></code>, <code><a href="../reference/cv_bayes.html">cv_bayes()</a></code>, <code><a href="../reference/cv_block_size_sweep.html">cv_block_size_sweep()</a></code>, <code><a href="../reference/compare_models_cv.html">compare_models_cv()</a></code> and <code><a href="../reference/model_outcomes.html">model_outcomes()</a></code> moved the data to the CRS of the boundary, so a <code>block_size</code>, a fixed GWR <code>bandwidth</code> or a <code>gp_resolution</code> in the data’s units (US feet, say) was read in others (metres). The boundary now moves to the data, as in <code><a href="../reference/make_folds.html">make_folds()</a></code>. Folds and scores change for such calls, and the fits <code><a href="../reference/model_outcomes.html">model_outcomes()</a></code> returns are in the CRS of the data. Use <code><a href="https://r-spatial.github.io/sf/reference/st_transform.html" class="external-link">sf::st_transform()</a></code> first to model data in the boundary’s CRS. Data without a CRS, or in longitude and latitude, still take theirs from the boundary.</p></li>
 <li><p><strong>Folds on a layer that covers the globe are measured along great circles.</strong> On a lon/lat layer that no local projection fits, <code><a href="../reference/make_folds.html">make_folds()</a></code> with <code>"buffered_loo"</code>, <code>"nndm"</code> or <code>"knndm"</code>, and <code><a href="../reference/fold_separation.html">fold_separation()</a></code>, used Web Mercator lengths, and a buffer of 1000 km left training points nearer than that in about a third of the folds. <code>params$crs</code> of such folds is <code>"EPSG:4326"</code>.</p></li>
@@ -103,7 +103,7 @@
 <li><p>A <code>units</code> predictor in <code><a href="../reference/area_of_applicability.html">area_of_applicability()</a></code> is converted to the unit of the training data. Metres and kilometres were compared as bare numbers.</p></li>
 </ul></div>
 <div class="section level3">
-<h3 id="new-warnings-and-errors-3-0-0-9000">New warnings and errors<a class="anchor" aria-label="anchor" href="#new-warnings-and-errors-3-0-0-9000"></a></h3>
+<h3 id="new-warnings-and-errors-3-1-0">New warnings and errors<a class="anchor" aria-label="anchor" href="#new-warnings-and-errors-3-1-0"></a></h3>
 <ul><li><p><code><a href="../reference/create_grid_polygons.html">create_grid_polygons()</a></code> warns when a grid laid in degrees leaves more than a percent of <code>boundary</code> without a cell, with class <code>spatialkit_grid_partial</code>, and when it reads a boundary edge over 180 degrees wide the short way round, across longitude 180.</p></li>
 <li><p><code><a href="../reference/make_folds.html">make_folds()</a></code> with blocks of a given size or <code>auto_range</code>, and <code><a href="../reference/estimate_sac_range.html">estimate_sac_range()</a></code>, warn on a layer that covers the globe, with class <code>spatialkit_global_distances</code>: they measure in Web Mercator there.</p></li>
 <li><p><code><a href="../reference/make_folds.html">make_folds()</a></code> warns when <code>buffer</code>, <code>block_size</code> or <code>phi</code> is a result of <code><a href="../reference/estimate_sac_range.html">estimate_sac_range()</a></code> measured in a CRS whose lengths differ from those of the folds, such as feet on a layer in metres. The number is used as given.</p></li>
@@ -131,7 +131,7 @@
 <li><p><code>cv_bayes(parallel = )</code> fits the folds one at a time, with a warning, when ‘rstan’ is already loaded: its compiler crashed in every forked worker. <code><a href="../reference/model_outcomes.html">model_outcomes()</a></code> never forks for a Bayesian model.</p></li>
 </ul></div>
 <div class="section level3">
-<h3 id="other-fixes-3-0-0-9000">Other fixes<a class="anchor" aria-label="anchor" href="#other-fixes-3-0-0-9000"></a></h3>
+<h3 id="other-fixes-3-1-0">Other fixes<a class="anchor" aria-label="anchor" href="#other-fixes-3-1-0"></a></h3>
 <ul><li><p><code><a href="../reference/fit_gam_model.html">fit_gam_model()</a></code>, <code><a href="../reference/cv_gam.html">cv_gam()</a></code> and <code>estimate_sac_range(detrend = "reml")</code> no longer hang where <code>OMP_THREAD_LIMIT</code> is below the number of threads an OpenMP build of OpenBLAS asks for. Loading the package lowers the number of OpenMP threads to that limit, through the suggested package ‘RhpcBLASctl’; without it a message says what to do. The examples and vignettes hung the same way, which was the error on CRAN’s two Fedora machines. See <code><a href="../reference/spatialkit-options.html">?"spatialkit-options"</a></code>.</p></li>
 <li><p><code><a href="../reference/cv_spatial.html">cv_spatial()</a></code> keeps its result when <code>fold_info_fn</code> returns different types in different folds: the column comes back as character, with a warning of class <code>spatialkit_fold_info_types</code>. It stopped after every fit.</p></li>
 <li><p>Folds are no longer refused as built from other data when their own layer has moved to a CRS on another datum (GDA94 to GDA2020, say), when a longitude of 180 has become -180, or when the data are a small part of the layer they were built on.</p></li>
