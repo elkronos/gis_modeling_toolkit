@@ -10,25 +10,29 @@ the fixes that change results under "Results that change".
 
 ## Test environments
 
-<FILL IN every line from a run on the submitted tarball; none is carried over
-from 3.0.0.>
-
 * Ubuntu 24.04, R 4.6.2, `R CMD check --as-cran --no-manual`: 0 errors, 1
   warning, 1 note. The warning is that the machine has no `en_US.UTF-8` locale.
   The note is `cmdstanr` (see below) and URLs its network does not allow. The
   tests take 54 seconds.
 * win-builder, R-devel and R release: <FILL IN>
-* macOS (GitHub Actions `check-macos.yaml`, run by hand): <FILL IN>
-* GitHub Actions `R-CMD-check.yaml`: windows-latest R release; ubuntu-latest R
-  devel, release and oldrel-1; and ubuntu-latest R release with the optional
-  backends: all pass on commit 3eef22a, from which this version differs only in
-  its version number, the heading of NEWS.md and this file.
-* GitHub Actions `check-brms.yaml`, run by hand on the submitted commit, which
-  fits the Stan models: <FILL IN>
+* GitHub Actions `check-macos.yaml` (macOS 26.7.3, aarch64, R 4.6.2): 0 errors,
+  0 warnings, 0 notes; 80,622 expectations pass, none fails. Run on commit
+  3eef22a, from which the submitted package differs only in its version number
+  and the heading of NEWS.md.
+* GitHub Actions `R-CMD-check.yaml`, on commit 457d511, whose package files are
+  those submitted: windows-latest R 4.6.2; ubuntu-latest R-devel (2026-12-27
+  r91164), R 4.6.2 and R 4.5.3; and ubuntu-latest R 4.6.2 with the optional
+  backends but `brms`, `cmdstanr`, `loo` and `patchwork`. 0 errors, 0 warnings,
+  0 notes on each.
+* GitHub Actions `check-brms.yaml`, run by hand on commit 662d7ff, whose package
+  files are those submitted (Ubuntu 26.04.1, R 4.6.2): 0 errors, 0 warnings, 0
+  notes; 84,523 expectations pass, none fails. It fits the Stan models, which
+  no other job does.
 
 ## R CMD check results
 
-<FILL IN errors, warnings and notes for each platform above.>
+0 errors | 0 warnings | 0 notes on GitHub Actions. The local check has 1 warning
+and 1 note, both from that machine (see above). win-builder: <FILL IN>
 
 **Two check messages recur and are not the package.**
 
