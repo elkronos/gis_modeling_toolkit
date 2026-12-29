@@ -123,6 +123,20 @@ fits run.</p>
 <p>The console log is set with <code><a href="spatialkit_quiet.html">spatialkit_quiet()</a></code>, not with an option.</p>
     </div>
     <div class="section level2">
+    <h2 id="a-limit-on-openmp-threads">A limit on OpenMP threads<a class="anchor" aria-label="anchor" href="#a-limit-on-openmp-threads"></a></h2>
+
+
+<p>Where the environment variable <code>OMP_THREAD_LIMIT</code> is below the number of
+threads OpenMP would use, as on some clusters and check machines, some
+builds of OpenBLAS never return from a large matrix operation. R cannot
+interrupt it. With the suggested package <span class="pkg">RhpcBLASctl</span> installed,
+loading <span class="pkg">spatialkit</span> lowers the number of OpenMP threads of the
+session to that limit, which prevents it. Without <span class="pkg">RhpcBLASctl</span>, a
+message says so when the package is attached; starting R with
+<code>OMP_NUM_THREADS</code> set to the limit has the same effect. Nothing is changed
+where no limit is set.</p>
+    </div>
+    <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><a href="spatialkit-conditions.html">spatialkit-conditions</a> for the classes named here, and
 <code><a href="resolution_profile.html">resolution_profile()</a></code> for the work its fits do.</p>
