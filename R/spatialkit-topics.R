@@ -703,6 +703,17 @@ NULL
 #'
 #' The console log is set with [spatialkit_quiet()], not with an option.
 #'
+#' @section A limit on OpenMP threads:
+#' Where the environment variable `OMP_THREAD_LIMIT` is below the number of
+#' threads OpenMP would use, as on some clusters and check machines, some
+#' builds of OpenBLAS never return from a large matrix operation. R cannot
+#' interrupt it. With the suggested package \pkg{RhpcBLASctl} installed,
+#' loading \pkg{spatialkit} lowers the number of OpenMP threads of the
+#' session to that limit, which prevents it. Without \pkg{RhpcBLASctl}, a
+#' message says so when the package is attached; starting R with
+#' `OMP_NUM_THREADS` set to the limit has the same effect. Nothing is changed
+#' where no limit is set.
+#'
 #' @seealso [spatialkit-conditions] for the classes named here, and
 #'   [resolution_profile()] for the work its fits do.
 #' @family options and caches

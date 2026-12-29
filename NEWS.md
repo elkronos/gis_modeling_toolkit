@@ -343,6 +343,14 @@ entry says so.
 
 ## Other fixes
 
+* `fit_gam_model()`, `cv_gam()` and `estimate_sac_range(detrend = "reml")`
+  no longer hang where `OMP_THREAD_LIMIT` is below the number of threads an
+  OpenMP build of OpenBLAS asks for. Loading the package lowers the number of
+  OpenMP threads to that limit, through the suggested package 'RhpcBLASctl';
+  without it a message says what to do. The examples and vignettes hung the
+  same way, which was the error on CRAN's two Fedora machines. See
+  `?"spatialkit-options"`.
+
 * `cv_spatial()` keeps its result when `fold_info_fn` returns different types
   in different folds: the column comes back as character, with a warning of
   class `spatialkit_fold_info_types`. It stopped after every fit.

@@ -709,7 +709,13 @@ plot_calibration <- function(cv, ...) {
 #' @seealso \code{\link{resolution_profile}()}, which makes the object, and
 #'   \code{\link{select_resolution}()}.
 #' @family resolution
-#' @examplesIf requireNamespace("gstat", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)
+#' @examplesIf requireNamespace("gstat", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE) && (!nzchar(Sys.getenv("OMP_THREAD_LIMIT")) || requireNamespace("RhpcBLASctl", quietly = TRUE))
+#' \dontshow{
+#' # Some OpenMP builds of BLAS hang when OMP_THREAD_LIMIT is below the number of
+#' # threads they ask for, as on two of CRAN's machines. One thread avoids it.
+#' if (!interactive() && requireNamespace("RhpcBLASctl", quietly = TRUE))
+#'   RhpcBLASctl::omp_set_num_threads(1L)
+#' }
 #' library(sf)
 #' # The same field as ?resolution_profile: an exponential covariance with
 #' # range parameter 200 and a nugget of 0.6 on a unit sill.

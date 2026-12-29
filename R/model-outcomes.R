@@ -404,8 +404,10 @@ model_outcomes <- function(data_sf, outcomes, predictor_vars = NULL,
   # survive a fork: every worker crashed.
   forked <- if (cores > 1L) which(!models %in% c("GWR", "Bayesian")) else integer(0)
   if (length(forked))
-    results[forked] <- parallel::mclapply(forked, run, one_thread = TRUE,
-                                          mc.cores = cores, mc.preschedule = FALSE)
+    # A fork starts OpenMP afresh, without the cap set on loading.
+    results[forked] <- parallel::mclapply(
+      forked, function(i) { .omp_cap_threads(); run(i, one_thread = TRUE) },
+      mc.cores = cores, mc.preschedule = FALSE)
   for (i in setdiff(seq_along(tasks), forked)) results[[i]] <- run(i, FALSE)
 
   # A worker that was killed hands back NULL, one that failed outside

@@ -61,6 +61,72 @@
                             .dplyr_row_slice_spatialkit_rows,
                             envir = asNamespace("dplyr")),
            error = function(e) NULL)
+
+  .omp_cap_threads()
+}
+
+#' @noRd
+.onAttach <- function(libname, pkgname) {
+  note <- .omp_hang_note()
+  if (!is.null(note)) packageStartupMessage(note)
+}
+
+
+# OpenBLAS built with OpenMP splits a large product or factorisation among
+# omp_get_max_threads() threads.  When OMP_THREAD_LIMIT is lower, the runtime
+# starts fewer, and those wait for ever for the ones that were never started:
+# chol() of 400 rows does not return, and R cannot interrupt it, so no time
+# limit set in R helps.  It is the error CRAN's two Fedora machines showed for
+# 3.0.0, and it reaches estimate_sac_range(detrend = "reml") and mgcv's fits.
+# Asking for no more threads than the limit avoids it.  No team could be
+# larger than the limit in any case, so nothing runs on fewer threads than
+# before.  R has no way to do this itself, hence 'RhpcBLASctl'.
+
+# The first number in an environment variable ("4,2" is a list by nesting
+# level), or NA.
+.omp_env_number <- function(name) {
+  x <- suppressWarnings(as.numeric(sub(",.*$", "", trimws(Sys.getenv(name)))))
+  if (is.finite(x) && x >= 1) as.integer(min(x, .Machine$integer.max))
+  else NA_integer_
+}
+
+# The lowest limit in force, or NA.  The last two are LLVM's own names.
+.omp_thread_limit <- function() {
+  x <- vapply(c("OMP_THREAD_LIMIT", "KMP_DEVICE_THREAD_LIMIT",
+                "KMP_ALL_THREADS"), .omp_env_number, integer(1))
+  if (all(is.na(x))) NA_integer_ else min(x, na.rm = TRUE)
+}
+
+.has_blasctl <- function() requireNamespace("RhpcBLASctl", quietly = TRUE)
+
+# TRUE when the number of threads was lowered.  Never an error: it runs while
+# the package loads.
+.omp_cap_threads <- function(limit = .omp_thread_limit()) {
+  if (is.na(limit)) return(invisible(FALSE))
+  invisible(tryCatch({
+    if (!.has_blasctl()) return(invisible(FALSE))
+    now <- RhpcBLASctl::omp_get_max_threads()
+    if (length(now) != 1L || is.na(now) || now <= limit)
+      return(invisible(FALSE))
+    RhpcBLASctl::omp_set_num_threads(limit)
+    TRUE
+  }, error = function(e) FALSE))
+}
+
+# What to say on attaching where the hang is possible and cannot be prevented
+# from here, or NULL.
+.omp_hang_note <- function(limit = .omp_thread_limit(),
+                           blas = tryCatch(extSoftVersion()[["BLAS"]],
+                                           error = function(e) "")) {
+  if (is.na(limit) || .has_blasctl()) return(NULL)
+  if (!grepl("openblas|flexiblas", blas, ignore.case = TRUE)) return(NULL)
+  asked <- .omp_env_number("OMP_NUM_THREADS")
+  if (is.na(asked)) asked <- .sanitize_core_count(parallel::detectCores())
+  if (asked <= limit) return(NULL)
+  paste0("OpenMP is limited to ", limit, " thread(s) here, but up to ", asked,
+         " may be asked for. Some builds of OpenBLAS then never return from a ",
+         "large matrix operation. Install 'RhpcBLASctl', or start R with ",
+         "OMP_NUM_THREADS=", limit, ", to avoid it.")
 }
 
 

@@ -30,7 +30,13 @@ units of the CRS the variogram was fitted in, which
 \code{\link[=estimate_sac_range]{estimate_sac_range()}} chooses itself for lon/lat input.
 }
 \examples{
-\dontshow{if (requireNamespace("gstat", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)) withAutoprint(\{ # examplesIf}
+\dontshow{if (requireNamespace("gstat", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE) && (!nzchar(Sys.getenv("OMP_THREAD_LIMIT")) || requireNamespace("RhpcBLASctl", quietly = TRUE))) withAutoprint(\{ # examplesIf}
+\dontshow{
+# Some OpenMP builds of BLAS hang when OMP_THREAD_LIMIT is below the number of
+# threads they ask for, as on two of CRAN's machines. One thread avoids it.
+if (!interactive() && requireNamespace("RhpcBLASctl", quietly = TRUE))
+  RhpcBLASctl::omp_set_num_threads(1L)
+}
 library(sf)
 # An exponential field with range parameter 150 (effective range about
 # 450 m) and a nugget of half the sill, so the fitted model, the nugget and

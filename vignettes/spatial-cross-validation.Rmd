@@ -39,6 +39,23 @@ knitr::opts_chunk$set(
   out.width = "100%",
   eval      = runs
 )
+
+# The field below is simulated with chol(). Some OpenMP builds of BLAS hang in
+# it when OMP_THREAD_LIMIT is below the number of threads they ask for, as on
+# two of CRAN's machines. One thread avoids it and changes no result.
+if (requireNamespace("RhpcBLASctl", quietly = TRUE)) {
+  RhpcBLASctl::omp_set_num_threads(1L)
+}
+# Without RhpcBLASctl the article stops here rather than hang.
+may_hang <- nzchar(Sys.getenv("OMP_THREAD_LIMIT")) &&
+  !requireNamespace("RhpcBLASctl", quietly = TRUE)
+```
+
+```{r may-hang, echo=FALSE, eval=may_hang, results='asis'}
+cat("**This article was built where `OMP_THREAD_LIMIT` is set and",
+    "`RhpcBLASctl` is not installed, so it was left out.** See",
+    "`?spatialkit-options`. Install `RhpcBLASctl` and rebuild.\n")
+knitr::knit_exit()
 ```
 
 ```{r missing-deps, echo=FALSE, eval=!runs, results='asis'}
