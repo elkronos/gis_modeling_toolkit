@@ -13,7 +13,10 @@ the fixes that change results under "Results that change".
 <FILL IN every line from a run on the submitted tarball; none is carried over
 from 3.0.0.>
 
-* Local, R release, `R CMD check --as-cran`: <FILL IN>
+* Ubuntu 24.04, R 4.6.2, `R CMD check --as-cran --no-manual`: 0 errors, 1
+  warning, 1 note. The warning is that the machine has no `en_US.UTF-8` locale.
+  The note is `cmdstanr` (see below) and URLs its network does not allow. The
+  tests take 54 seconds.
 * win-builder, R-devel and R release: <FILL IN>
 * macOS (GitHub Actions `check-macos.yaml`, run by hand): <FILL IN>
 * GitHub Actions `R-CMD-check.yaml`: windows-latest R release; ubuntu-latest R
