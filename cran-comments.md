@@ -2,47 +2,30 @@
 
 ## What this submission is
 
-This is an update from 2.0.0 to 3.0.0. It adds a choice of the number of cells
-from the data (`resolution_profile()`, `select_resolution()`), pooled cell
-values with intervals as the default of `summarize_by_cell()`, density-weighted
-seeds as the default partition, and a GWR the package solves itself. NEWS.md
-lists the defaults that change results under "Breaking changes".
+This is an update from 3.0.0 to 3.1.0. It adds spatial generalised additive
+models through 'mgcv' (`fit_gam_model()`, `cv_gam()`), `model_outcomes()`, which
+fits and cross-validates many outcomes in one call, and the fixes from three
+reviews of the whole package. It now requires sf 1.0-18 or later. NEWS.md lists
+the fixes that change results under "Results that change".
 
 ## Test environments
 
-* macOS (aarch64-apple-darwin23), R 4.6.1, `R CMD check --as-cran --run-donttest
-  --timings`: 0 errors, 0 warnings, 1 note. The check takes 2.3 minutes, of
-  which the tests take 17 seconds.
-* win-builder, R-devel (2026-11-17 r90926) and R 4.6.2: 0 errors, 0 warnings, 1
-  note on each. The check takes 9.6 minutes on each, of which the tests take
-  about 100 seconds.
-* macOS builder: unavailable on 21 November 2026 (HTTP 502 on upload, twice).
-  macOS is covered by the local check above and the GitHub Actions macOS job.
-* GitHub Actions `R-CMD-check.yaml`, five jobs: macOS-latest R release;
-  windows-latest R release; ubuntu-latest R devel; ubuntu-latest R release;
-  ubuntu-latest R oldrel-1: all pass.
-* GitHub Actions `backends` job (ubuntu-latest, R release) with `ggplot2`, `sp`,
-  `GWmodel`, `gstat`, `FNN`, `Matrix`, `geometry`, `ranger`, `tibble` and
-  `spdep` installed, so those code paths execute rather than skip. It leaves
-  out `brms`, `cmdstanr`, `loo` and `patchwork`: passes.
-* GitHub Actions `check-brms.yaml`, dispatched by hand on commit 2ea4ec0, whose
-  package files are those submitted: passes, with 79,963 expectations, none
-  failing.
+<FILL IN every line from a run on the submitted tarball; none is carried over
+from 3.0.0.>
 
-The last job runs on a schedule and on `workflow_dispatch` only, so "Run
-workflow" is the step that tests the submitted commit. The Stan tests in 11 test
-files, among them the five smoke tests in `test-bayes-smoke.R`, are gated on
-`SPATIALKIT_TEST_BRMS`, which nothing else sets, so it is the only CI job that
-confirms the Bayesian backend fits a posterior end to end.
+* Local, R release, `R CMD check --as-cran`: <FILL IN>
+* win-builder, R-devel and R release: <FILL IN>
+* macOS (GitHub Actions `check-macos.yaml`, run by hand): <FILL IN>
+* GitHub Actions `R-CMD-check.yaml`: windows-latest R release; ubuntu-latest R
+  devel, release and oldrel-1; and ubuntu-latest R release with the optional
+  backends: all pass on commit 3eef22a, from which this version differs only in
+  its version number, the heading of NEWS.md and this file.
+* GitHub Actions `check-brms.yaml`, run by hand on the submitted commit, which
+  fits the Stan models: <FILL IN>
 
 ## R CMD check results
 
-0 errors | 0 warnings | 1 note on each platform.
-
-On win-builder the note is the spell check of DESCRIPTION, which flags
-Linnenbrink and lon (see below). On macOS it is that this machine lacks a recent
-HTML Tidy and `V8` for "checking HTML version of manual"; win-builder checks both
-manuals.
+<FILL IN errors, warnings and notes for each platform above.>
 
 **Two check messages recur and are not the package.**
 
@@ -51,7 +34,7 @@ manuals.
   surnames of the authors of the references cited in the Description, with
   Riutort-Mayol split on its hyphen; "et" and "al" come from "et al.", and
   "lon" from "lon/lat". Delaunay and Voronoi appear under some aspell
-  configurations. All six DOIs were resolved against Crossref for this release
+  configurations. All seven DOIs were resolved against Crossref for this release
   and match their citations. `inst/WORDLIST` affects the `spelling` package and
   leaves the aspell run inside `R CMD check` as it is.
 * *"Package suggested but not available for checking: 'cmdstanr'"*, on any
@@ -62,27 +45,33 @@ manuals.
 
 ## Check results of the current release
 
-2.0.0 shows an ERROR on r-devel-linux-x86_64-fedora-gcc and fedora-clang and is
-OK on the other 11 flavors. In the fedora-gcc log the tests stop after about 51
-minutes (91 of CPU) with no failure reported, near the tests of
-`estimate_sac_range()`, which calls `gstat`. `gstat` 2.1-6 also shows an ERROR
-on both flavors. In its fedora-gcc log, `stars.R` runs for 49 minutes (90 of
-CPU) and `windst.R` for 41. I could not reproduce this on macOS, Windows or
-Ubuntu, or in a Fedora 44 x86_64 container with GCC 16 and R-devel (2026-11-21
-r90959, with R's internal LAPACK), where the tests of 2.0.0, the tests of 3.0.0
-and `stars.R` and `windst.R` all finish.
+3.0.0 shows an ERROR on r-devel-linux-x86_64-fedora-clang and fedora-gcc and is
+OK on the other 11 flavors. The example of `plot.resolution_profile()` fails and
+the vignettes reach the 30-minute limit.
+
+The cause is OpenBLAS built with OpenMP: a large product or factorisation never
+returns when `OMP_THREAD_LIMIT` is below the number of threads OpenBLAS asks
+for. `chol()` of a 400 x 400 matrix in plain R is enough, and gives the warning
+in the fedora-clang log, "Cannot form a team with 48 threads, using 2 instead".
+With that setting the package as it was before the fix hangs in the same example.
+
+3.1.0 lowers the number of OpenMP threads to that limit when it is loaded,
+through `RhpcBLASctl` (new in Suggests, used conditionally). Where it is not
+installed, the examples and vignettes that would hang are left out. With the
+limit set and such an OpenBLAS, `R CMD check --as-cran` passes both with and
+without `RhpcBLASctl`. I could not run it on the Fedora machines themselves.
 
 ## Reverse dependencies
 
 spatialkit has no reverse dependencies on CRAN
-(`tools::package_dependencies("spatialkit", reverse = TRUE, which = "all")`, 21
-November 2026).
+(`tools::package_dependencies("spatialkit", reverse = TRUE, which = "all")`, 29
+December 2026).
 
 ## Standing notes
 
-* Test time. Under CRAN settings the tests run the 56 of 306 test files listed
+* Test time. Under CRAN settings the tests run the 59 of 367 test files listed
   in `tests/cran-tests.txt`, which together call every exported function. Every
-  CI job but ubuntu release sets `NOT_CRAN=true` and runs all 306.
+  CI job but ubuntu release sets `NOT_CRAN=true` and runs all 367.
 
 * `cmdstanr` (Suggests) is not on CRAN; it is available from the repository
   declared in `Additional_repositories` (https://stan-dev.r-universe.dev). It is
