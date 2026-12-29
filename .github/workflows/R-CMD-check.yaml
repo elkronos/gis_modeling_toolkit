@@ -173,12 +173,14 @@ jobs:
             any::tibble
             any::spdep
             any::bit64
+            any::RhpcBLASctl
           needs: check
 
       - name: Confirm optional backends are installed
         run: |
           for (p in c("sp", "GWmodel", "gstat", "FNN", "Matrix", "geometry",
-                      "ranger", "mgcv", "tibble", "spdep", "bit64")) {
+                      "ranger", "mgcv", "tibble", "spdep", "bit64",
+                     "RhpcBLASctl")) {
             if (!requireNamespace(p, quietly = TRUE))
               stop("Backend package not installed: ", p)
           }

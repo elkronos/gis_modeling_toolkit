@@ -1689,9 +1689,11 @@
     # fold's error, for sharing a core with a failure.  k forks cost little
     # next to k model fits, and the per-fold seeds are drawn above, so the
     # results do not change.
+    # A fork starts OpenMP afresh, without the cap set on loading.
     results <- parallel::mclapply(
-      seq_along(remapped_folds), caught_worker, mc.cores = cores,
-      mc.preschedule = FALSE
+      seq_along(remapped_folds),
+      function(j) { .omp_cap_threads(); caught_worker(j) },
+      mc.cores = cores, mc.preschedule = FALSE
     )
     relayed <- do.call(c, lapply(results, function(z)
       if (!inherits(z, "try-error")) as.list(z$fold_warnings)))

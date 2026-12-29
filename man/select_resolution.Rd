@@ -382,7 +382,13 @@ which gives the size ladder's reason, as above.
 }
 
 \examples{
-\dontshow{if (requireNamespace("gstat", quietly = TRUE)) withAutoprint(\{ # examplesIf}
+\dontshow{if (requireNamespace("gstat", quietly = TRUE) && (!nzchar(Sys.getenv("OMP_THREAD_LIMIT")) || requireNamespace("RhpcBLASctl", quietly = TRUE))) withAutoprint(\{ # examplesIf}
+\dontshow{
+# Some OpenMP builds of BLAS hang when OMP_THREAD_LIMIT is below the number of
+# threads they ask for, as on two of CRAN's machines. One thread avoids it.
+if (!interactive() && requireNamespace("RhpcBLASctl", quietly = TRUE))
+  RhpcBLASctl::omp_set_num_threads(1L)
+}
 library(sf)
 # An exponential field with range parameter 200 (true effective range
 # 600 m) on a 1 km square, with a nugget of 0.6 on a unit sill.

@@ -52,6 +52,7 @@ model-outcomes
 morans-variance
 morans-weights
 multipoint-geometry
+omp-thread-limit
 predict-crs-alignment
 predict-na-alignment
 predict-surface

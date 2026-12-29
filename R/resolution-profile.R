@@ -1981,7 +1981,13 @@
 #'   \code{\link{get_voronoi_seeds}()}, which accept the profile or a
 #'   \code{select_resolution()} result directly as \code{approx_n_cells}
 #'   and \code{n}.
-#' @examplesIf requireNamespace("gstat", quietly = TRUE)
+#' @examplesIf requireNamespace("gstat", quietly = TRUE) && (!nzchar(Sys.getenv("OMP_THREAD_LIMIT")) || requireNamespace("RhpcBLASctl", quietly = TRUE))
+#' \dontshow{
+#' # Some OpenMP builds of BLAS hang when OMP_THREAD_LIMIT is below the number of
+#' # threads they ask for, as on two of CRAN's machines. One thread avoids it.
+#' if (!interactive() && requireNamespace("RhpcBLASctl", quietly = TRUE))
+#'   RhpcBLASctl::omp_set_num_threads(1L)
+#' }
 #' library(sf)
 #' # An exponential field with range parameter 200 (true effective range
 #' # 600 m) on a 1 km square, with a nugget of 0.6 on a unit sill.
@@ -4617,7 +4623,13 @@ print.resolution_profile <- function(x, digits = 3L, ...) {
 #'   are those centres, whose cells are the cells scored.  \code{summary()}
 #'   and \code{plot()} of a profile read no seeds and refit nothing.
 #' @family resolution
-#' @examplesIf requireNamespace("gstat", quietly = TRUE)
+#' @examplesIf requireNamespace("gstat", quietly = TRUE) && (!nzchar(Sys.getenv("OMP_THREAD_LIMIT")) || requireNamespace("RhpcBLASctl", quietly = TRUE))
+#' \dontshow{
+#' # Some OpenMP builds of BLAS hang when OMP_THREAD_LIMIT is below the number of
+#' # threads they ask for, as on two of CRAN's machines. One thread avoids it.
+#' if (!interactive() && requireNamespace("RhpcBLASctl", quietly = TRUE))
+#'   RhpcBLASctl::omp_set_num_threads(1L)
+#' }
 #' library(sf)
 #' # An exponential field with range parameter 200 (true effective range
 #' # 600 m) on a 1 km square, with a nugget of 0.6 on a unit sill.
@@ -5898,7 +5910,13 @@ print.resolution_selection <- function(x, ...) {
 #' @seealso \code{\link{select_resolution}()} for one criterion, with the
 #'   per-level values attached; \code{\link{plot.resolution_profile}()} for
 #'   the curves behind these flat regions.
-#' @examplesIf requireNamespace("gstat", quietly = TRUE)
+#' @examplesIf requireNamespace("gstat", quietly = TRUE) && (!nzchar(Sys.getenv("OMP_THREAD_LIMIT")) || requireNamespace("RhpcBLASctl", quietly = TRUE))
+#' \dontshow{
+#' # Some OpenMP builds of BLAS hang when OMP_THREAD_LIMIT is below the number of
+#' # threads they ask for, as on two of CRAN's machines. One thread avoids it.
+#' if (!interactive() && requireNamespace("RhpcBLASctl", quietly = TRUE))
+#'   RhpcBLASctl::omp_set_num_threads(1L)
+#' }
 #' library(sf)
 #' # An exponential field with range parameter 200 (true effective range
 #' # 600 m) on a 1 km square, with a nugget of 0.6 on a unit sill.
