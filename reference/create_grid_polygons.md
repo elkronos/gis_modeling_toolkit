@@ -113,8 +113,9 @@ create_grid_polygons(
   whose edge lies on the boundary's edge up to rounding) is dropped,
   rather than kept as a sliver. The call stops when the clip leaves no
   cell, as it does when the lattice has none: in degrees with s2 on, a
-  boundary edge that spans more than 180 degrees of longitude is read as
-  the shorter great-circle arc, the other way round the globe.
+  boundary edge that spans more than 180 degrees of longitude is read
+  the short way round the globe, so a cell wider than that way can miss
+  it.
 
 - crs:
 
@@ -134,7 +135,15 @@ create_grid_polygons(
   projected CRS and then transformed, with long edges densified. A
   `cellsize` is in the units of `crs`, so with a geographic `crs` it is
   in degrees and the grid is laid in degrees, as asked; such cells are
-  not equal-area. With
+  not equal-area. The edges of such a grid and of `boundary` that span
+  more than a degree of longitude run straight in degrees, along the
+  parallel. Over a boundary across longitude 180 the grid is laid across
+  it, and its cells are returned with longitudes within 180. Write such
+  a boundary past 180 (175 to 185) or cut at 180: an edge from 170 to
+  -170 is read the short way round, across 180, with a warning where the
+  grid is laid so. A warning of class `"spatialkit_grid_partial"` says
+  when the cells leave more than a percent of the boundary without one.
+  With
   [`sf::sf_use_s2()`](https://r-spatial.github.io/sf/reference/s2.html)
   on (the default) such a grid is clipped with sf's spherical engine s2,
   and s2 measures and joins its cells after; s2 refuses a polygon that
