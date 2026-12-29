@@ -2143,7 +2143,8 @@ create_voronoi_polygons <- function(
 #'   dropped, rather than kept as a sliver. The call stops when the clip
 #'   leaves no cell, as it does when the lattice has none: in degrees with
 #'   s2 on, a boundary edge that spans more than 180 degrees of longitude is
-#'   read as the shorter great-circle arc, the other way round the globe.
+#'   read the short way round the globe, so a cell wider than that way can
+#'   miss it.
 #' @param crs Optional target CRS: anything [sf::st_crs()] accepts, including
 #'   an sf or sfc layer, whose CRS is used. When `NULL` (default) a lon/lat
 #'   boundary is projected with [ensure_projected()], which changes the CRS of the returned
@@ -2157,7 +2158,15 @@ create_voronoi_polygons <- function(
 #'   projected CRS and then transformed, with long edges densified. A
 #'   `cellsize` is in the units of `crs`, so with a geographic `crs` it is in
 #'   degrees and the grid is laid in degrees, as asked; such cells are not
-#'   equal-area. With [sf::sf_use_s2()] on (the default) such a grid is
+#'   equal-area. The edges of such a grid and of `boundary` that span more
+#'   than a degree of longitude run straight in degrees, along the parallel.
+#'   Over a boundary across longitude 180 the grid is laid across it, and
+#'   its cells are returned with longitudes within 180. Write such a
+#'   boundary past 180 (175 to 185) or cut at 180: an edge from 170 to -170
+#'   is read the short way round, across 180, with a warning where the
+#'   grid is laid so. A warning of class `"spatialkit_grid_partial"` says
+#'   when the cells leave more than a percent of the boundary without one.
+#'   With [sf::sf_use_s2()] on (the default) such a grid is
 #'   clipped with sf's spherical engine s2, and s2 measures and joins its
 #'   cells after; s2 refuses a polygon that is not valid on the sphere. The
 #'   rows of `boundary` and the cells are checked with s2 whatever
@@ -2241,8 +2250,9 @@ create_grid_polygons <- function(
     stamped <- is.na(sf::st_crs(boundary))
     # A boundary stamped with a geographic `crs` and a y between 90 and 180
     # reaches the test below, which names its row (lat_max = 180).
-    boundary <- .transform_or_stamp(boundary, crs, "boundary", "create_grid_polygons",
-                                    lat_max = 180)
+    boundary <- .unwrap_moved(
+      boundary, .transform_or_stamp(boundary, crs, "boundary", "create_grid_polygons",
+                                    lat_max = 180))
     # A boundary without a CRS is stamped with `crs`: its coordinates are
     # those given, now read in that CRS, so a geographic one is tested for a
     # latitude beyond 90 here, before any move (.boundary_located()).
@@ -2266,6 +2276,15 @@ create_grid_polygons <- function(
   }
   # The moves above empty a row they cannot place.
   boundary <- .boundary_located(boundary, "create_grid_polygons", nothing, moved = TRUE)
+  as_given <- boundary
+  # The parts of a layer round the globe are kept apart: joined, they make a
+  # band, which sf cannot hold as a polygon (s2 reads each of its two rings as
+  # the ground beyond it).
+  if (.is_longlat(boundary) && isTRUE(sf::sf_use_s2()) && isTRUE(clip) &&
+      any(sf::st_geometry_type(boundary) == "MULTIPOLYGON") &&
+      isTRUE(is.na(.lon_frame(boundary)$off)))
+    boundary <- sf::st_sf(geometry = .turn_lon(boundary, 0))
+  unrepaired <- boundary
   # A row the repair leaves without a polygon (a ring with no height) is
   # left out (.boundary_repaired()): the clip read it as a line.
   boundary <- .boundary_repaired(boundary, "create_grid_polygons", nothing)
@@ -2279,12 +2298,34 @@ create_grid_polygons <- function(
   # error .grid_refused() builds.  With clip = FALSE only the bounding box of
   # `boundary` is read, so it is left as it is.
   in_degrees <- .is_longlat(boundary)
-  if (in_degrees && isTRUE(clip))
-    boundary <- .boundary_mend(boundary, refuse = function(...)
-      .grid_refused(..., site = "boundary", caller = "create_grid_polygons"),
-      caller = "create_grid_polygons", nothing = nothing)
+  mend <- function(b) .boundary_mend(b, refuse = function(...)
+    .grid_refused(..., site = "boundary", caller = "create_grid_polygons"),
+    caller = "create_grid_polygons", nothing = nothing)
+  if (in_degrees && isTRUE(clip)) boundary <- mend(boundary)
 
   bb <- sf::st_bbox(boundary)
+  # Across longitude 180 the grid is laid where the boundary is in one piece
+  # (.grid_frame()).  GEOS, with s2 off, reads the coordinates as they are.
+  frame <- NULL
+  if (in_degrees && isTRUE(sf::sf_use_s2()) && is.numeric(cellsize) &&
+      length(cellsize) %in% 1:2 && all(is.finite(cellsize)) && all(cellsize > 0)) {
+    # An edge wider than a degree is followed in degrees before the repair,
+    # which gives a long edge a vertex halfway along its great circle.
+    followed <- boundary
+    if (any(.lon_steps(sf::st_geometry(unrepaired)) > 1 + 1e-9)) {
+      followed <- unrepaired
+      sf::st_geometry(followed) <- .along_parallels(sf::st_geometry(followed), short = TRUE)
+      followed <- .boundary_repaired(followed, "create_grid_polygons", nothing)
+      if (isTRUE(clip)) followed <- mend(followed)
+      sf::st_geometry(followed) <- .joined_straight(sf::st_geometry(followed))
+    }
+    frame <- .grid_frame(boundary, followed, as_given, rep_len(cellsize, 2L),
+                         identical(type, "hex"))
+    if (!is.null(frame)) {
+      boundary <- frame$boundary
+      bb       <- frame$bb
+    }
+  }
   w  <- as.numeric(bb["xmax"] - bb["xmin"])
   h  <- as.numeric(bb["ymax"] - bb["ymin"])
   if (!(is.finite(w) && is.finite(h) && w > 0 && h > 0))
@@ -2505,6 +2546,9 @@ create_grid_polygons <- function(
   # (.grid_side_counts()), and that count is passed with the cell size for a
   # square grid.  Hexagons are placed from `cellsize` alone; their slivers
   # are dropped after the clip (.drop_edge_slivers()).
+  # A cell that goes round the globe is as wide as the boundary once clipped.
+  if (in_degrees && isTRUE(clip) && identical(type, "square") && cellsize[1L] >= 360)
+    cellsize[1L] <- w
   if (!is.null(cellsize)) grid_args$cellsize <- cellsize
   if (!is.null(n) && !cellsize_supplied) {
     grid_args$n <- n
@@ -2516,18 +2560,35 @@ create_grid_polygons <- function(
     stop("create_grid_polygons(): st_make_grid() produced zero cells.")
 
   grid_sfc <- sf::st_sfc(grid_sfc, crs = sf::st_crs(boundary))
+  # Round the globe the last column would lie on the first.
+  if (isTRUE(frame$globe)) {
+    cut <- suppressWarnings(sf::st_intersection(
+      sf::st_set_crs(grid_sfc, NA),
+      sf::st_as_sfc(sf::st_bbox(c(xmin = -180, ymin = -1e3, xmax = 180, ymax = 1e3)))))
+    cut <- cut[sf::st_dimension(cut) == 2L]
+    grid_sfc <- sf::st_set_crs(cut, sf::st_crs(boundary))
+  }
+  # `frame` is NULL where the lattice is laid and clipped as the box puts it.
+  if (!is.null(frame)) {
+    grid_sfc <- .along_parallels(grid_sfc)
+    if (isTRUE(clip) && any(.lon_steps(sf::st_geometry(boundary)) > 1 + 1e-9))
+      sf::st_geometry(boundary) <- .along_parallels(sf::st_geometry(boundary),
+                                                    at = .lon_breaks(grid_sfc))
+  }
   grid_sf <- sf::st_sf(poly_id = seq_along(grid_sfc), geometry = grid_sfc)
 
   if (isTRUE(clip)) {
     # Union first: a multi-feature boundary would otherwise split straddling
     # cells into one row per boundary feature and graft the boundary's
     # attribute columns onto the grid.
-    clip_to <- sf::st_union(sf::st_geometry(boundary))
+    clip_to <- sf::st_geometry(boundary)
+    if (!isTRUE(frame$globe)) clip_to <- sf::st_union(clip_to)
     lattice <- .safe_make_valid(grid_sf)
     # In degrees s2 clips, and stopped with its bare message on a cell of the
     # lattice it refuses (a lattice laid past latitude 90).
     grid_sf <- withCallingHandlers(
-      .clip_cells(lattice, clip_to),
+      if (length(clip_to) > 1L) .clip_cells_parts(lattice, clip_to)
+      else .clip_cells(lattice, clip_to),
       error = function(e) {
         if (!in_degrees) return()
         a <- .grid_refused(NULL, integer(0), character(0), nrow(lattice),
@@ -2578,19 +2639,15 @@ create_grid_polygons <- function(
   # by rounding.  A cell s2 refuses even then stops the call with the error
   # .grid_refused() builds, before anything measures it.  Cells s2 accepts
   # are returned as they were.
+  if (!is.null(frame$off) && nrow(grid_sf))
+    sf::st_geometry(grid_sf) <- .unturn_lon(sf::st_geometry(grid_sf), frame$off)
+  # After the turn, whose rounding can close a part a few 1e-14 degrees wide.
+  if (!is.null(frame) && isTRUE(clip) && nrow(grid_sf))
+    grid_sf <- .without_touching(grid_sf)
   if (in_degrees && nrow(grid_sf)) {
     s2_forced <- !isTRUE(sf::sf_use_s2())
     g <- sf::st_geometry(grid_sf)
-    m <- .with_s2(.s2_mend(g, split = FALSE))
-    for (i in m$refused) {
-      d <- tryCatch(.drop_repeated_vertices(m$g[i], tol = .GRID_SAME_CORNER),
-                    error = function(e) NULL)
-      if (!is.null(d) && !length(.with_s2(.s2_refused(d)))) {
-        m$g[i]   <- d
-        m$mended <- sort(c(m$mended, i))
-        m$refused <- setdiff(m$refused, i)
-      }
-    }
+    m <- .mend_corners(g)
     if (length(m$refused)) {
       sub    <- m$g[m$refused]
       parent <- .with_s2(tryCatch({ suppressMessages(sf::st_as_s2(sub)); NULL },
@@ -2604,8 +2661,359 @@ create_grid_polygons <- function(
                     clipped = isTRUE(clip))
     }
     if (length(m$mended)) sf::st_geometry(grid_sf) <- m$g
+    if (isTRUE(clip) && !s2_forced) .warn_grid_partial(grid_sf, clip_to, as_given)
   }
   .to_output_crs(grid_sf, crs_out)
+}
+
+#' Where a grid laid in degrees goes, for a boundary across longitude 180
+#'
+#' s2 writes a boundary across longitude 180 from -180 to 180, so its box runs
+#' the long way round and a lattice laid from the west of that box, in steps
+#' that do not end where the boundary does, left most of it without a cell and
+#' said nothing.  The lattice stays where the box puts it when it reaches every
+#' longitude of the boundary once.  Otherwise the boundary is turned to stand
+#' clear of 180 (\code{.turn_lon()}), the grid is laid and clipped there, and
+#' turned back.  A boundary round the globe or a pole has no longitude clear of
+#' it: its box is every longitude (\code{.globe_box()}), and \code{globe} says
+#' the lattice has to end where it began.
+#'
+#' A ring written with an edge wider than 180 degrees can mean the ground
+#' across 180, as s2 and the rest of the package read it, or the long way
+#' round.  A cell wider than the short way that leaves all of it out says the
+#' long way was meant: the grid is laid as written, and the clip that leaves no
+#' cell is refused.  Any other such ring is read the short way, with a warning.
+#'
+#' @param boundary The boundary in a geographic CRS, repaired.
+#' @param followed The boundary with its edges followed in degrees, repaired.
+#' @param given The boundary before its repair.
+#' @param cellsize The cell width and height, checked.
+#' @param hex Whether the cells are hexagons.
+#' @return \code{NULL} to lay and clip the grid with the edges as s2 reads them;
+#'   otherwise a list with \code{off}, the longitude turned to 0 (\code{NULL}
+#'   for no turn), \code{boundary} and \code{bb}, both turned, and
+#'   \code{globe}.
+#' @keywords internal
+#' @noRd
+.grid_frame <- function(boundary, followed, given, cellsize, hex) {
+  as_is <- list(off = NULL, globe = FALSE, boundary = followed, bb = sf::st_bbox(followed))
+  g  <- sf::st_geometry(followed)
+  fr <- .lon_frame(g)
+  if (is.null(fr)) return(as_is)
+  if (is.na(fr$off)) {
+    return(list(off = 0, globe = TRUE, boundary = sf::st_sf(geometry = .turn_lon(g, 0)),
+                bb = .globe_box(g, sf::st_geometry(given))))
+  }
+  turned <- .turn_lon(g, fr$off)
+  # Parts cut at 180 meet there to the bit, so that they join.
+  seam   <- 180 - fr$off - 360 * floor((180 - fr$off + 180) / 360)
+  meet   <- function(p) {
+    if (is.list(p)) return(structure(lapply(unclass(p), meet), class = class(p)))
+    p[abs(p[, 1L] - seam) < 1e-9, 1L] <- seam
+    p
+  }
+  turned <- sf::st_sfc(lapply(unclass(turned), meet), crs = sf::st_crs(turned))
+  g  <- sf::st_geometry(boundary)
+  bb <- sf::st_bbox(g)
+  w <- as.numeric(bb[["xmax"]] - bb[["xmin"]])
+  # The longitudes the lattice reaches as the box puts it, and those of each
+  # polygon of the boundary, a whole number of turns apart.
+  reach <- bb[["xmin"]] +
+    c(0, if (hex) w else .grid_side_counts(c(w, 1), cellsize, bb)[1L] * cellsize[1L])
+  arcs <- vapply(unclass(turned), function(s) range(s[[1L]][, 1L]), numeric(2)) + fr$off
+  eps  <- 1e-9
+  k    <- ceiling((reach[1L] - eps - arcs[1L, ]) / 360)
+  inside <- arcs[2L, ] + 360 * k <= reach[2L] + eps
+  # Hexagons stick out of the box by less than a cell.
+  wide <- reach + if (hex) c(-1, 1) * cellsize[1L] else 0
+  meets <- function(at, turns) any(vapply(-2:2, function(j) any(
+    turns(j) & pmin(arcs[2L, ] + 360 * j, at[2L]) - pmax(arcs[1L, ] + 360 * j, at[1L]) > eps),
+    logical(1)))
+  long <- any(.lon_steps(sf::st_geometry(given)) > 180)
+  # Where s2 wrote an edge the long way, the lattice can reach the boundary and
+  # its cells, read the short way in turn, still miss it.
+  if (all(inside) && !meets(wide, function(j) j != k)) {
+    if (!any(.lon_steps(sf::st_geometry(followed)) > 180)) return(as_is)
+    if (long && .lattice_covers(g, given, cellsize, hex, bb)) return(NULL)
+  }
+  if (long) {
+    if (!meets(wide, function(j) TRUE) && cellsize[1L] >= fr$width) return(NULL)
+    .warn_and_log(paste0(
+      "create_grid_polygons(): `boundary` has an edge that spans more than 180 ",
+      "degrees of longitude, so it is read the short way round, across longitude ",
+      "180 (%.6g degrees wide), and the grid is laid there. Write the longitudes ",
+      "past 180 (175 to 185) to say so, or add a vertex to the edge to have it ",
+      "read the long way round."), fr$width)
+  }
+  list(off = fr$off, globe = FALSE, boundary = sf::st_sf(geometry = turned),
+       bb = sf::st_bbox(turned))
+}
+
+#' Keep a move into degrees from making a boundary ambiguous
+#'
+#' A move writes a boundary across longitude 180 with edges from 175 to -175,
+#' which read like the long way round.  One that had no such edge before the
+#' move is written past 180 (175 to 185) instead.
+#'
+#' @param before,after The boundary before and after the move.
+#' @return \code{after}.
+#' @keywords internal
+#' @noRd
+.unwrap_moved <- function(before, after) {
+  if (is.na(sf::st_crs(before)) || !.is_longlat(after) ||
+      sf::st_crs(before) == sf::st_crs(after))
+    return(after)
+  g <- sf::st_geometry(after)
+  a <- .across_180(g)
+  ok <- if (.is_longlat(before))
+    vapply(a$rows, function(i) max(.lon_steps(sf::st_geometry(before)[i])) <= 180, logical(1))
+  else rep(TRUE, length(a$rows))
+  if (!any(ok)) return(after)
+  g[a$rows[ok]] <- sf::st_set_crs(a$unwrapped[ok], sf::st_crs(g))
+  if (inherits(after, "sf")) sf::st_set_geometry(after, g) else g
+}
+
+# Whether the lattice laid from `bb` and clipped by s2 as it is covers the
+# boundary, once.  FALSE without a trial for a lattice of over 1000 cells.
+.lattice_covers <- function(g, given, cellsize, hex, bb) {
+  n <- .grid_side_counts(as.numeric(c(bb[["xmax"]] - bb[["xmin"]],
+                                      bb[["ymax"]] - bb[["ymin"]])), cellsize, bb)
+  if (prod(as.numeric(n)) > 1000) return(FALSE)
+  tryCatch({
+    args <- list(sf::st_as_sfc(bb), cellsize = cellsize, square = !hex)
+    if (!hex) args$n <- n
+    cells <- sf::st_sf(geometry = do.call(sf::st_make_grid, args))
+    cells <- .clip_cells(.safe_make_valid(cells), sf::st_union(g))
+    # A cell s2 cannot measure counts nothing here; the grid refuses it by name.
+    m     <- .mend_corners(sf::st_geometry(cells))
+    cells <- m$g[setdiff(seq_along(m$g), m$refused)]
+    # Over it, the cells lie on one another, or on ground outside.
+    part <- sum(as.numeric(sf::st_area(cells))) / sum(.degree_areas(sf::st_geometry(given)))
+    part >= 0.99 && part <= 1.02
+  }, error = function(e) FALSE)
+}
+
+# `x` without the parts of its cells that only touch the boundary: the clip can
+# write them as polygons with no width (1e-12 degrees or less), which hold no
+# ground and which s2 refuses.
+.without_touching <- function(x) {
+  g    <- sf::st_geometry(x)
+  thin <- function(p) {
+    m <- p[[1L]]
+    o <- m[1L, 1:2]
+    a <- m[, 1L] - o[1L]; b <- m[, 2L] - o[2L]
+    k <- nrow(m)
+    area <- abs(sum(a[-k] * b[-1L] - a[-1L] * b[-k])) / 2
+    area <= .GRID_SAME_CORNER * max(diff(range(a)), diff(range(b)))
+  }
+  bad <- .with_s2(.s2_refused(g))
+  gone <- integer(0)
+  for (i in bad) {
+    p <- unclass(g[[i]])
+    if (!inherits(g[[i]], "MULTIPOLYGON")) p <- list(p)
+    p <- p[!vapply(p, thin, logical(1))]
+    if (!length(p)) gone <- c(gone, i)
+    else g[i] <- sf::st_sfc(if (length(p) == 1L) sf::st_polygon(p[[1L]])
+                            else sf::st_multipolygon(p), crs = sf::st_crs(g))
+  }
+  if (length(bad)) sf::st_geometry(x) <- g
+  if (length(gone)) x[-gone, ] else x
+}
+
+# `.s2_mend()` for clipped cells: a cell s2 still refuses loses the corners
+# within .GRID_SAME_CORNER degrees of the one kept before them.
+.mend_corners <- function(g) {
+  m <- .with_s2(.s2_mend(g, split = FALSE))
+  for (i in m$refused) {
+    d <- tryCatch(.drop_repeated_vertices(m$g[i], tol = .GRID_SAME_CORNER),
+                  error = function(e) NULL)
+    if (!is.null(d) && !length(.with_s2(.s2_refused(d)))) {
+      m$g[i]   <- d
+      m$mended <- sort(c(m$mended, i))
+      m$refused <- setdiff(m$refused, i)
+    }
+  }
+  m
+}
+
+#' Clip a lattice in degrees to polygons that are not joined first
+#'
+#' @param cells The lattice, with \code{poly_id}.
+#' @param parts An sfc of polygons.
+#' @return The cells that meet a polygon, each cut to all of them, in the order
+#'   of \code{cells}.
+#' @keywords internal
+#' @noRd
+.clip_cells_parts <- function(cells, parts) {
+  out <- .keep_polygonal(suppressWarnings(sf::st_intersection(cells, parts)))
+  out <- out[order(out$poly_id), ]
+  id  <- out$poly_id
+  dup <- unique(id[duplicated(id)])
+  if (!length(dup)) return(out)
+  g <- .mend_corners(sf::st_geometry(out))$g
+  for (i in dup) {
+    at <- which(id == i)
+    g[at[1L]] <- sf::st_union(g[at])
+  }
+  sf::st_set_geometry(out, g)[!duplicated(id), ]
+}
+
+#' Warn when a grid clipped in degrees leaves ground of its boundary out
+#'
+#' The cells are set against the largest polygon of the boundary as given,
+#' measured from its corners without s2 (\code{.degree_areas()}), and against
+#' the boundary they were clipped to.  Both can only be too small, where
+#' polygons overlap or edges cross, so a shortfall is ground without a cell.
+#'
+#' @param cells The clipped cells.
+#' @param clip_to,given The boundary clipped to, and as given.
+#' @return \code{invisible(NULL)}.
+#' @keywords internal
+#' @noRd
+.warn_grid_partial <- function(cells, clip_to, given) {
+  # NA for cells s2 cannot measure; the caller has refused those.
+  got  <- tryCatch(sum(as.numeric(sf::st_area(cells))), error = function(e) NA_real_)
+  want <- max(.degree_areas(sf::st_geometry(given)),
+              if (length(clip_to) == 1L) as.numeric(sf::st_area(clip_to)))
+  if (!is.finite(got) || !is.finite(want) || got >= 0.99 * want) return(invisible(NULL))
+  .warn_classed("spatialkit_grid_partial", paste0(
+    "create_grid_polygons(): the cells of this grid, laid in degrees, cover ",
+    "%.1f%% of `boundary` or less, so points in the rest of it have no cell. ",
+    "Pass a projected `crs` and a `cellsize` in its units, or size the grid by ",
+    "`target_cells` or `n`, which lays it in a projected CRS and returns it in ",
+    "degrees."), floor(1000 * got / want) / 10)
+  invisible(NULL)
+}
+
+# Square metres of each polygon of `g`, its edges straight in degrees and read
+# the short way round: the integral of sin(latitude) over the longitudes, on
+# s2's sphere.  A ring round a pole has no such area and counts 0.
+.degree_areas <- function(g) {
+  one <- function(r) {
+    d <- diff(r[, 1L])
+    d <- (d - 360 * round(d / 360)) * pi / 180
+    if (!all(is.finite(r[, 1:2])) || abs(sum(d)) > 1e-6) return(0)
+    y <- r[, 2L] * pi / 180
+    a <- y[-length(y)]; b <- y[-1L]
+    m <- ifelse(abs(b - a) < 1e-6, sin((a + b) / 2), (cos(a) - cos(b)) / (b - a))
+    abs(sum(d * m))
+  }
+  poly <- function(p) { a <- vapply(p, one, numeric(1)); max(0, 2 * a[1L] - sum(a)) }
+  as.numeric(unlist(lapply(unclass(g), function(s) {
+    if (!length(s)) return(0)
+    if (inherits(s, "MULTIPOLYGON")) vapply(unclass(s), poly, numeric(1)) else poly(unclass(s))
+  }), use.names = FALSE)) * 6371010^2
+}
+
+# The degrees of longitude each edge of the polygons of `g` spans as written.
+.lon_steps <- function(g) {
+  s <- function(p) if (is.matrix(p)) abs(diff(p[, 1L])) else
+    if (is.list(p)) unlist(lapply(unclass(p), s), use.names = FALSE)
+  out <- unlist(lapply(unclass(g), s), use.names = FALSE)
+  out <- out[is.finite(out)]
+  if (length(out)) out else 0
+}
+
+#' Add vertices along the edges of polygons in degrees, on the lines between
+#' their ends
+#'
+#' s2 reads an edge as the great circle between its ends.  Between two corners
+#' 40 degrees apart at latitude 50 it runs 1.9 degrees north of the parallel, so
+#' a box in degrees lost the ground along its south side, and the ground s2 gave
+#' it north of its box had no cell.  Edges are read as straight in degrees, as
+#' \code{.follow_edges()} reads a boundary's before a move.  Each new vertex is
+#' computed from the edge's lower end, so an edge two polygons share is split
+#' the same way in both.  Edges within a degree of longitude, along a meridian
+#' or with an end at a pole (whose longitude says nothing) are left as they
+#' are, and a boundary's edge that spans more than 180 degrees is read the
+#' short way round, as s2 reads it.
+#'
+#' @param g An sfc of polygons in degrees.
+#' @param at \code{NULL} to split an edge into equal parts of at most a degree;
+#'   otherwise the sorted longitudes to split it at.
+#' @param short Whether an edge wider than 180 degrees is read the short way
+#'   round.  A cell's is not.
+#' @return \code{g} with vertices added.
+#' @keywords internal
+#' @noRd
+.along_parallels <- function(g, at = NULL, short = !is.null(at)) {
+  eps <- 1e-9
+  if (!is.null(at)) {
+    at <- sort(c(at - 360, at, at + 360))
+    at <- at[c(TRUE, diff(at) > eps)]
+  }
+  ring <- function(m) {
+    if (is.list(m)) return(structure(lapply(unclass(m), ring), class = class(m)))
+    k <- nrow(m)
+    if (k < 2L) return(m)
+    a  <- m[-k, , drop = FALSE]; b <- m[-1L, , drop = FALSE]
+    d  <- b[, 1L] - a[, 1L]
+    # A boundary's edge from 70 to -170 runs across 180, as s2 reads it.
+    if (short) d <- d - 360 * round(d / 360)
+    dx <- abs(d)
+    go <- dx > 1 + eps & (!short | dx < 180) &
+      pmax(abs(a[, 2L]), abs(b[, 2L])) < 90 - eps
+    if (!any(go)) return(m)
+    parts <- lapply(seq_len(k - 1L), function(i) {
+      if (!go[i]) return(a[i, , drop = FALSE])
+      flip <- d[i] < 0
+      lo <- if (flip) b[i, ] else a[i, ]
+      hi <- if (flip) a[i, ] else b[i, ]
+      x <- if (is.null(at)) {
+        n <- ceiling(dx[i] - eps)
+        lo[1L] + dx[i] * seq_len(n - 1L) / n
+      } else at[at > lo[1L] + eps & at < lo[1L] + dx[i] - eps]
+      if (!length(x)) return(a[i, , drop = FALSE])
+      s   <- (x - lo[1L]) / dx[i]
+      new <- outer(1 - s, lo) + outer(s, hi)
+      new[, 1L] <- if (max(lo[1L], hi[1L]) < lo[1L] + dx[i] - eps)
+        ifelse(x > 180, x - 360, x) else x
+      # A parallel stays one to the bit.
+      if (lo[2L] == hi[2L]) new[, 2L] <- lo[2L]
+      if (flip) new <- new[rev(seq_along(x)), , drop = FALSE]
+      rbind(a[i, ], new, deparse.level = 0)
+    })
+    out <- rbind(do.call(rbind, parts), m[k, ], deparse.level = 0)
+    dimnames(out) <- NULL
+    out
+  }
+  # Only the geometries with such an edge are rebuilt.
+  wide <- which(vapply(unclass(g), function(s) max(.lon_steps(list(s))), numeric(1)) > 1 + eps)
+  if (length(wide))
+    g[wide] <- sf::st_sfc(lapply(unclass(g[wide]), ring), crs = sf::st_crs(g))
+  g
+}
+
+# `g` without the vertices .along_parallels() gave it, which its edges run
+# through in a straight line in degrees, so that they can be split where the
+# lattice is.  No edge grows to 179 degrees.
+.joined_straight <- function(g) {
+  ring <- function(m) {
+    if (is.list(m)) return(structure(lapply(unclass(m), ring), class = class(m)))
+    k <- nrow(m)
+    if (k < 5L || !all(is.finite(m[, 1:2]))) return(m)
+    d  <- diff(m[, 1L]); d <- d - 360 * round(d / 360)
+    e  <- diff(m[, 2L])
+    i  <- seq_len(k - 2L)
+    on <- d[i] * d[i + 1L] > 0 &
+      abs(d[i] * e[i + 1L] - e[i] * d[i + 1L]) < 1e-10 * pmin(abs(d[i]), abs(d[i + 1L]))
+    keep <- c(TRUE, !on, TRUE)
+    run <- abs(d[1L])
+    for (v in 2:(k - 1L)) {
+      if (!keep[v] && run + abs(d[v]) >= 179) keep[v] <- TRUE
+      run <- if (keep[v]) abs(d[v]) else run + abs(d[v])
+    }
+    if (sum(keep) < 4L) return(m)
+    m[keep, , drop = FALSE]
+  }
+  sf::st_sfc(lapply(unclass(g), ring), crs = sf::st_crs(g))
+}
+
+# The longitudes of the corners of `g`, sorted, those within rounding of one
+# another taken once.
+.lon_breaks <- function(g) {
+  x <- sort(unique(unlist(lapply(unclass(g), function(s) s[[1L]][, 1L]), use.names = FALSE)))
+  if (length(x) > 1L) x[c(TRUE, diff(x) > 1e-9)] else x
 }
 
 #' The number of square cells along each side of a grid
@@ -3135,8 +3543,9 @@ build_tessellation <- function(
       stamped <- is.na(sf::st_crs(boundary))
       # A y between 90 and 180 reaches the test below, which names its row
       # (lat_max = 180).
-      boundary <- .transform_or_stamp(boundary, crs, "boundary", "build_tessellation",
-                                      lat_max = 180)
+      moved <- .transform_or_stamp(boundary, crs, "boundary", "build_tessellation",
+                                   lat_max = 180)
+      boundary <- if (is.null(cellsize)) moved else .unwrap_moved(boundary, moved)
       # A boundary without a CRS is stamped with `crs`, and a geographic one
       # is tested for a latitude beyond 90 before it is moved
       # (.boundary_located()), as a boundary given in it is.
@@ -3680,7 +4089,21 @@ build_tessellation <- function(
 #' @keywords internal
 #' @noRd
 .clip_cells <- function(cells, clip_to) {
-  whole <- function() suppressWarnings(sf::st_intersection(cells, clip_to))
+  whole <- function() {
+    # sf returns the parts of the only cell's intersection (a polygon, and a
+    # line where the edges touch) as geometries of their own, and stopped on
+    # the count.
+    if (nrow(cells) == 1L && length(clip_to) == 1L) {
+      part <- suppressWarnings(sf::st_intersection(sf::st_geometry(cells), clip_to))
+      if (length(part) > 1L) {
+        part <- part[sf::st_dimension(part) == 2L]
+        if (!length(part)) return(cells[0L, ])
+        return(sf::st_set_geometry(cells, if (length(part) == 1L) part
+                                          else sf::st_combine(part)))
+      }
+    }
+    suppressWarnings(sf::st_intersection(cells, clip_to))
+  }
   if (length(clip_to) != 1L || isTRUE(sf::st_is_longlat(clip_to))) return(whole())
   hit <- sort(sf::st_intersects(clip_to, cells)[[1L]])
   cut <- setdiff(hit, sf::st_covers(clip_to, cells)[[1L]])

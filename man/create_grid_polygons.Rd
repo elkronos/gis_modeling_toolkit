@@ -88,7 +88,8 @@ cell whose edge lies on the boundary's edge up to rounding) is
 dropped, rather than kept as a sliver. The call stops when the clip
 leaves no cell, as it does when the lattice has none: in degrees with
 s2 on, a boundary edge that spans more than 180 degrees of longitude is
-read as the shorter great-circle arc, the other way round the globe.}
+read the short way round the globe, so a cell wider than that way can
+miss it.}
 
 \item{crs}{Optional target CRS: anything \code{\link[sf:st_crs]{sf::st_crs()}} accepts, including
 an sf or sfc layer, whose CRS is used. When \code{NULL} (default) a lon/lat
@@ -103,7 +104,15 @@ returned in: a grid sized by \code{target_cells} or \code{n} is laid in that
 projected CRS and then transformed, with long edges densified. A
 \code{cellsize} is in the units of \code{crs}, so with a geographic \code{crs} it is in
 degrees and the grid is laid in degrees, as asked; such cells are not
-equal-area. With \code{\link[sf:sf_use_s2]{sf::sf_use_s2()}} on (the default) such a grid is
+equal-area. The edges of such a grid and of \code{boundary} that span more
+than a degree of longitude run straight in degrees, along the parallel.
+Over a boundary across longitude 180 the grid is laid across it, and
+its cells are returned with longitudes within 180. Write such a
+boundary past 180 (175 to 185) or cut at 180: an edge from 170 to -170
+is read the short way round, across 180, with a warning where the
+grid is laid so. A warning of class \code{"spatialkit_grid_partial"} says
+when the cells leave more than a percent of the boundary without one.
+With \code{\link[sf:sf_use_s2]{sf::sf_use_s2()}} on (the default) such a grid is
 clipped with sf's spherical engine s2, and s2 measures and joins its
 cells after; s2 refuses a polygon that is not valid on the sphere. The
 rows of \code{boundary} and the cells are checked with s2 whatever

@@ -208,7 +208,8 @@ cv_block_size_sweep <- function(data_sf, response_var, predictor_vars, fit_fn,
   # are placed at the points it fits them at, and the blocks are laid over
   # the boundary, as its own folds are.
   if (!is.null(dots[["boundary"]]))
-    dots$boundary <- .cv_boundary_crs(dots[["boundary"]], "cv_block_size_sweep")
+    dots$boundary <- .cv_boundary_crs(dots[["boundary"]], "cv_block_size_sweep",
+                                      data = data_sf)
   # Projected data keep their CRS here as they do in cv_spatial().
   pts <- prep_model_data(data_sf, response_var, predictor_vars,
                          .cv_prep_boundary(dots[["boundary"]], data_sf),

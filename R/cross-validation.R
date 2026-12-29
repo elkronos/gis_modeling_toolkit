@@ -981,11 +981,13 @@
 #' @param boundary The caller's \code{boundary}, or \code{NULL}.
 #' @param caller Calling function name, for the warning.
 #' @param to \code{NULL}, or the prepared data whose CRS to stamp.
+#' @param data The data as given, before preparation: a boundary beside planar
+#'   data without a CRS is read in their plane (\code{.beside_planar()}).
 #' @return \code{boundary}, with a CRS where one was assumed, and in XY when
 #'   it mixes dimensions.
 #' @keywords internal
 #' @noRd
-.cv_boundary_crs <- function(boundary, caller, to = NULL) {
+.cv_boundary_crs <- function(boundary, caller, to = NULL, data = NULL) {
   if (!(inherits(boundary, "sf") || inherits(boundary, "sfc")))
     return(boundary)
   # A boundary that mixes XY and XYZ (or XYM) geometries, or whose polygons
@@ -994,6 +996,7 @@
   if (!is.na(sf::st_crs(boundary)))
     return(boundary)
   if (is.null(to)) {
+    boundary <- .beside_planar(boundary, data)
     ll <- .looks_like_lonlat(boundary)
     if (!isTRUE(ll$lonlat)) return(boundary)
     .warn_and_log(
@@ -6371,6 +6374,9 @@ make_folds <- function(points_sf, k,
   if (!all(sf::st_geometry_type(points_sf, by_geometry = TRUE) == "POINT"))
     points_sf <- .xy_if_mixed(.pointize_auto(.empty_unlocated(points_sf), "make_folds",
                                              "`points_sf`"))
+  # The layers that go with planar data without a CRS are read in its plane.
+  boundary <- .beside_planar(boundary, points_sf)
+  blocks   <- .beside_planar(blocks, points_sf)
 
   # Drop rows with no usable coordinates, AFTER ..row_id is stamped so the
   # survivors keep their original row identities and the dropped rows simply
@@ -9712,7 +9718,7 @@ cv_gwr <- function(data_sf, response_var, predictor_vars,
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
   data_sf <- .int64_row_ids(data_sf)
   folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "cv_gwr")
-  boundary <- .cv_boundary_crs(boundary, "cv_gwr")
+  boundary <- .cv_boundary_crs(boundary, "cv_gwr", data = data_sf)
   dat_sf <- prep_model_data(data_sf, response_var, predictor_vars,
                             .cv_prep_boundary(boundary, data_sf), pointize)
   if (!("..row_id" %in% names(dat_sf)))
@@ -10016,7 +10022,7 @@ cv_bayes <- function(data_sf, response_var, predictor_vars,
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
   data_sf <- .int64_row_ids(data_sf)
   folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, "cv_bayes")
-  boundary <- .cv_boundary_crs(boundary, "cv_bayes")
+  boundary <- .cv_boundary_crs(boundary, "cv_bayes", data = data_sf)
   dat_sf <- prep_model_data(data_sf, response_var, predictor_vars,
                             .cv_prep_boundary(boundary, data_sf), pointize)
   if (!("..row_id" %in% names(dat_sf)))
@@ -10635,7 +10641,7 @@ cv_spatial <- function(data_sf, response_var, predictor_vars,
   if (!("..row_id" %in% names(data_sf))) data_sf$`..row_id` <- seq_len(nrow(data_sf))
   data_sf <- .int64_row_ids(data_sf)
   folds <- .folds_from_labels(.int64_row_ids(folds), data_sf, .caller)
-  boundary <- .cv_boundary_crs(boundary, .caller)
+  boundary <- .cv_boundary_crs(boundary, .caller, data = data_sf)
   # A `fit_fn` that calls one of the package's fitters prepares each fold's
   # training rows again, and a response too far from zero for doubles to
   # hold its spread is the same response in every fold: said once, by the

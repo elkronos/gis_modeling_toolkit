@@ -2032,6 +2032,11 @@
 #' then read as planar.  The coordinates are read for the box only when the
 #' layer's own box is not finite or reaches beyond the bound.
 #'
+#' A layer without a CRS whose \code{crs_assumed} attribute is \code{"none"}
+#' has been read as planar already, and is not judged again: the points that
+#' stand for polygons or lines can fit the lon/lat envelope where the shapes
+#' do not.
+#'
 #' @param x An sf/sfc object with no CRS.
 #' @return A list: \code{lonlat} (logical) and \code{bb} (the bounding box
 #'   of the coordinates that have a location, or \code{NULL} when it could
@@ -2041,6 +2046,9 @@
 .looks_like_lonlat <- function(x) {
   bb <- try(sf::st_bbox(x), silent = TRUE)
   if (inherits(bb, "try-error")) return(list(lonlat = FALSE, bb = NULL))
+  # Settled already, on the shapes the points stand for (.points_for_xy()) or
+  # on the layer these rows came from.
+  settled <- identical(attr(x, "crs_assumed"), "none") && is.na(sf::st_crs(x))
   # The coordinates of the layer in XY, without its empty geometries, the
   # ones without a location left out; NULL when they cannot be read.
   located_xy <- function() {
@@ -2066,7 +2074,7 @@
   }
   in_env <- bb["xmin"] >= -180 && bb["xmax"] <= 180 &&
             bb["ymin"] >= -90  && bb["ymax"] <= 90
-  if (!in_env) return(list(lonlat = FALSE, bb = bb))
+  if (!in_env || settled) return(list(lonlat = FALSE, bb = bb))
 
   x_range <- bb["xmax"] - bb["xmin"]
   y_range <- bb["ymax"] - bb["ymin"]
